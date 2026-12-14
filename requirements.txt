@@ -1,5 +1,11 @@
-streamlit
-yfinance
-pandas
-plotly
-requests
+
+[theme]
+base = "light"
+primaryColor = "#00B386"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F8F9FB"
+textColor = "#1B1D2A"
+ 
+[server]
+headless = true
+ 
