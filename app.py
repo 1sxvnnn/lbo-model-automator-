@@ -1,193 +1,231 @@
+
+   import io
+import re
+import inspect
+
 import streamlit as st
 import yfinance as yf
 import pandas as pd
 import numpy as np
 import plotly.graph_objects as go
+from plotly.subplots import make_subplots
 
 # -----------------------------------------------------------------------------
-# 1. PAGE CONFIG & CUSTOM OBSIDIAN / ROYAL PURPLE THEME
+# 1. PAGE CONFIG & GROWW-STYLE DESIGN SYSTEM
 # -----------------------------------------------------------------------------
 st.set_page_config(
-    page_title="LeverageLabs · Global PE & LBO Terminal",
-    page_icon="🟣",
+    page_title="LeverageLabs · LBO Terminal",
+    page_icon="📈",
     layout="wide",
     initial_sidebar_state="expanded",
 )
 
+# Market palette (green = up / good, red = down / bad)
+GREEN = "#00B386"
+GREEN_D = "#00916C"
+GREEN_L = "#E5F8F3"
+RED = "#EB5B3C"
+RED_L = "#FDECE8"
+BLUE = "#5367FF"
+BLUE_L = "#EEF0FF"
+AMBER = "#F5A524"
+INK = "#1B1D2A"
+MUTED = "#7C7E8C"
+LINE = "#E8E8EE"
+BG = "#F8F9FB"
+
 CUSTOM_CSS = """
 <style>
-    /* Main Pitch-Black & Deep-Violet Canvas */
-    .stApp {
-        background: radial-gradient(circle at 12% 8%, #190E30 0%, #08070E 48%, #040307 100%);
-        color: #F3F0FF;
-    }
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+:root{
+  --g:#00B386; --gd:#00916C; --gl:#E5F8F3; --r:#EB5B3C; --rl:#FDECE8;
+  --b:#5367FF; --bl:#EEF0FF; --ink:#1B1D2A; --mut:#7C7E8C; --line:#E8E8EE; --bg:#F8F9FB;
+}
+html, body, .stApp { background:#FFFFFF; color:var(--ink); }
+h1,h2,h3,h4,h5,p,label,li,button,input,textarea,
+[data-testid="stMarkdownContainer"], [data-testid="stCaptionContainer"],
+[data-testid="stMetricValue"], [data-testid="stMetricLabel"], [data-testid="stMetricDelta"],
+button[data-baseweb="tab"], .hero, .stat, .scard, .marquee, .brandbar, .verdict, .desk-note {
+  font-family:'Inter', -apple-system, 'Segoe UI', sans-serif !important;
+}
+.block-container{ padding-top:3.6rem; padding-bottom:3rem; max-width:1440px; }
+#MainMenu, footer { visibility:hidden; }
+header[data-testid="stHeader"]{ background:rgba(255,255,255,.88); backdrop-filter:blur(8px); border-bottom:1px solid var(--line); }
+h1,h2,h3{ color:var(--ink); letter-spacing:-0.01em; font-weight:700; }
+h1{ font-size:1.7rem !important; }
+h3{ font-size:1.12rem !important; }
 
-    /* Sidebar Styling */
-    section[data-testid="stSidebar"] {
-        background-color: #0A0812 !important;
-        border-right: 1px solid rgba(168, 85, 247, 0.25);
-    }
-    section[data-testid="stSidebar"] .stMarkdown h1,
-    section[data-testid="stSidebar"] .stMarkdown h2,
-    section[data-testid="stSidebar"] .stMarkdown h3 {
-        color: #E9D5FF !important;
-    }
+/* Sidebar */
+section[data-testid="stSidebar"]{ background:var(--bg) !important; border-right:1px solid var(--line); }
+section[data-testid="stSidebar"] [data-testid="stExpander"]{ background:#fff; }
 
-    header[data-testid="stHeader"] {
-        background: rgba(8, 7, 14, 0.72) !important;
-        backdrop-filter: blur(10px);
-    }
+/* Brand bar */
+.brandbar{ display:flex; align-items:center; justify-content:space-between; margin-bottom:12px; }
+.brand{ display:flex; align-items:center; gap:10px; }
+.logo{ width:36px; height:36px; border-radius:10px; background:linear-gradient(135deg,#00B386,#00D09C);
+  color:#fff; font-weight:800; display:flex; align-items:center; justify-content:center; font-size:1.1rem; }
+.brand-t{ font-weight:800; font-size:1.2rem; color:var(--ink); line-height:1.1; }
+.brand-s{ font-size:.74rem; color:var(--mut); }
+.live-pill{ display:inline-flex; align-items:center; gap:6px; background:var(--gl); color:var(--gd);
+  border-radius:999px; padding:4px 12px; font-size:.76rem; font-weight:600; }
+.live-dot{ width:8px; height:8px; border-radius:50%; background:var(--g); animation:pulse 1.6s infinite; }
+@keyframes pulse{ 0%{box-shadow:0 0 0 0 rgba(0,179,134,.55);} 70%{box-shadow:0 0 0 8px rgba(0,179,134,0);} 100%{box-shadow:0 0 0 0 rgba(0,179,134,0);} }
 
-    /* Glassmorphism Metric Cards */
-    div[data-testid="stMetric"] {
-        background: linear-gradient(145deg, rgba(25, 16, 46, 0.88), rgba(11, 9, 19, 0.96));
-        border: 1px solid rgba(168, 85, 247, 0.32);
-        border-radius: 12px;
-        padding: 14px 18px;
-        box-shadow: 0 4px 24px rgba(139, 92, 246, 0.12);
-        transition: transform 0.15s ease, border-color 0.15s ease;
-    }
-    div[data-testid="stMetric"]:hover {
-        border-color: #A855F7;
-        transform: translateY(-2px);
-    }
-    div[data-testid="stMetricLabel"] {
-        color: #A78BFA !important;
-        font-size: 0.78rem !important;
-        font-weight: 600 !important;
-        letter-spacing: 0.05em;
-        text-transform: uppercase;
-    }
-    div[data-testid="stMetricValue"] {
-        color: #FFFFFF !important;
-        font-size: 1.72rem !important;
-        font-weight: 700 !important;
-    }
+/* Scrolling index ticker */
+.marquee{ overflow:hidden; border:1px solid var(--line); border-radius:12px; background:#fff; padding:10px 0; margin-bottom:14px; }
+.marquee-track{ display:inline-flex; white-space:nowrap; animation:scroll 38s linear infinite; }
+.marquee:hover .marquee-track{ animation-play-state:paused; }
+@keyframes scroll{ from{transform:translateX(0);} to{transform:translateX(-50%);} }
+.tk{ padding:0 26px; font-size:.84rem; color:var(--ink); border-right:1px solid var(--line); }
+.tk b{ color:var(--mut); font-weight:600; margin-right:6px; }
+.up{ color:var(--g); font-weight:700; } .down{ color:var(--r); font-weight:700; }
 
-    /* Navigation Tabs */
-    button[data-baseweb="tab"] {
-        background-color: transparent !important;
-        color: #9CA3AF !important;
-        font-weight: 600 !important;
-        font-size: 0.92rem !important;
-        padding: 10px 16px !important;
-        border-bottom: 2px solid transparent !important;
-    }
-    button[data-baseweb="tab"][aria-selected="true"] {
-        color: #C084FC !important;
-        border-bottom: 2px solid #A855F7 !important;
-        background: linear-gradient(180deg, rgba(168, 85, 247, 0.0) 0%, rgba(168, 85, 247, 0.15) 100%) !important;
-    }
+/* Hero */
+.hero{ display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:14px;
+  padding:6px 2px 14px 2px; }
+.hero-l{ display:flex; align-items:center; gap:14px; }
+.avatar{ width:52px; height:52px; border-radius:14px; color:#fff; font-weight:800; font-size:1.15rem;
+  display:flex; align-items:center; justify-content:center; }
+.hero-name{ font-size:1.55rem; font-weight:800; color:var(--ink); line-height:1.15; }
+.hero-sub{ color:var(--mut); font-size:.84rem; margin-top:2px; }
+.hero-r{ text-align:right; }
+.hero-px{ font-size:1.9rem; font-weight:800; color:var(--ink); line-height:1.1; }
+.pill{ display:inline-block; padding:3px 10px; border-radius:8px; font-size:.82rem; font-weight:700; }
+.pill.up{ background:var(--gl); color:var(--gd); } .pill.down{ background:var(--rl); color:var(--r); }
+.pill.flat{ background:#F0F1F5; color:var(--mut); }
 
-    /* Expanders & Containers */
-    details {
-        background-color: rgba(17, 13, 31, 0.80) !important;
-        border: 1px solid rgba(168, 85, 247, 0.25) !important;
-        border-radius: 10px !important;
-    }
-    summary {
-        color: #E9D5FF !important;
-        font-weight: 600 !important;
-    }
+/* Stat strip */
+.stats{ display:grid; grid-template-columns:repeat(auto-fit,minmax(165px,1fr)); gap:12px; margin-bottom:14px; }
+.stat{ border:1px solid var(--line); border-radius:14px; padding:12px 14px; background:#fff; transition:all .15s ease; }
+.stat:hover{ box-shadow:0 6px 20px rgba(27,29,42,.07); transform:translateY(-2px); }
+.stat .l{ font-size:.70rem; color:var(--mut); text-transform:uppercase; letter-spacing:.05em; font-weight:600; }
+.stat .v{ font-size:1.08rem; font-weight:700; color:var(--ink); margin-top:2px; }
+.rng{ position:relative; height:5px; background:linear-gradient(90deg,#FDECE8,#E5F8F3); border-radius:4px; margin-top:9px; }
+.rng i{ position:absolute; top:-4px; width:3px; height:13px; background:var(--ink); border-radius:2px; }
 
-    /* Inputs & Selects */
-    div[data-baseweb="input"] > div,
-    div[data-baseweb="select"] > div {
-        background-color: #130F22 !important;
-        border-color: rgba(168, 85, 247, 0.34) !important;
-        color: #F3F0FF !important;
-        border-radius: 8px !important;
-    }
+/* Badges */
+.badge{ display:inline-block; padding:4px 11px; border-radius:999px; background:var(--bl); color:var(--b);
+  font-size:.72rem; font-weight:700; letter-spacing:.03em; margin:0 6px 8px 0; }
+.badge.g{ background:var(--gl); color:var(--gd); }
 
-    /* Tables / Dataframes */
-    div[data-testid="stDataFrame"] {
-        border: 1px solid rgba(168, 85, 247, 0.28);
-        border-radius: 10px;
-        overflow: hidden;
-    }
+/* Metric cards */
+div[data-testid="stMetric"]{ background:#fff; border:1px solid var(--line); border-radius:14px; padding:14px 16px;
+  transition:all .15s ease; }
+div[data-testid="stMetric"]:hover{ box-shadow:0 8px 24px rgba(27,29,42,.08); transform:translateY(-2px); border-color:#D5D8E2; }
+div[data-testid="stMetricLabel"]{ color:var(--mut) !important; font-size:.74rem !important; font-weight:600 !important;
+  text-transform:uppercase; letter-spacing:.05em; }
+div[data-testid="stMetricValue"]{ color:var(--ink) !important; font-size:1.55rem !important; font-weight:800 !important; }
 
-    /* Buttons */
-    .stButton > button, .stDownloadButton > button {
-        background: linear-gradient(90deg, #7E22CE 0%, #9333EA 100%) !important;
-        color: #FFFFFF !important;
-        border: 1px solid #C084FC !important;
-        border-radius: 8px !important;
-        font-weight: 600 !important;
-        padding: 0.45rem 1rem !important;
-        box-shadow: 0 0 14px rgba(147, 51, 234, 0.32);
-    }
-    .stButton > button:hover, .stDownloadButton > button:hover {
-        background: linear-gradient(90deg, #9333EA 0%, #A855F7 100%) !important;
-        box-shadow: 0 0 22px rgba(168, 85, 247, 0.58);
-    }
+div[data-testid="stMetricValue"] *, div[data-testid="stMetricDelta"] *, div[data-testid="stMetricLabel"] *{
+  white-space:normal !important; overflow:visible !important; text-overflow:clip !important; }
+div[data-testid="stMetricValue"]{ font-size:1.4rem !important; }
+section[data-testid="stSidebar"] .stButton > button{ padding:0.25rem 0.4rem !important; min-height:2.3rem; }
+section[data-testid="stSidebar"] .stButton > button p{ white-space:nowrap; font-size:.85rem; }
+/* Tabs */
+div[data-baseweb="tab-list"]{ gap:6px; border-bottom:1px solid var(--line); }
+button[data-baseweb="tab"]{ background:transparent !important; color:var(--mut) !important; font-weight:600 !important;
+  font-size:.92rem !important; padding:10px 14px !important; }
+button[data-baseweb="tab"][aria-selected="true"]{ color:var(--g) !important; }
+div[data-baseweb="tab-highlight"]{ background-color:var(--g) !important; height:3px !important; border-radius:3px; }
 
-    /* Macro Index Ribbon & Badges */
-    .macro-ribbon {
-        background: linear-gradient(90deg, rgba(20, 14, 38, 0.94), rgba(11, 9, 20, 0.96));
-        border: 1px solid rgba(168, 85, 247, 0.30);
-        border-radius: 10px;
-        padding: 10px 16px;
-        margin-bottom: 14px;
-        display: flex;
-        flex-wrap: wrap;
-        justify-content: space-between;
-        gap: 12px;
-    }
-    .macro-cell {
-        font-size: 0.82rem;
-        color: #CBD5E1;
-    }
-    .macro-title {
-        color: #A78BFA;
-        font-weight: 700;
-        margin-right: 4px;
-    }
-    .deal-badge {
-        display: inline-block;
-        padding: 4px 12px;
-        border-radius: 999px;
-        background: rgba(168, 85, 247, 0.16);
-        border: 1px solid rgba(168, 85, 247, 0.42);
-        color: #D8B4FE;
-        font-size: 0.76rem;
-        font-weight: 600;
-        letter-spacing: 0.04em;
-        margin-right: 6px;
-        margin-bottom: 10px;
-    }
-    .live-dot {
-        display: inline-block;
-        width: 8px;
-        height: 8px;
-        background-color: #10B981;
-        border-radius: 50%;
-        margin-right: 6px;
-        box-shadow: 0 0 8px #10B981;
-    }
-    .ticker-strip {
-        background: linear-gradient(90deg, rgba(26, 17, 48, 0.92), rgba(14, 11, 26, 0.96));
-        border: 1px solid rgba(168, 85, 247, 0.38);
-        border-radius: 12px;
-        padding: 12px 18px;
-        margin-bottom: 16px;
-        display: flex;
-        flex-wrap: wrap;
-        justify-content: space-between;
-        align-items: center;
-        gap: 14px;
-    }
-    .desk-note {
-        background: rgba(24, 16, 44, 0.78);
-        border-left: 3px solid #A855F7;
-        border-radius: 0 10px 10px 0;
-        padding: 12px 16px;
-        margin-top: 8px;
-        font-size: 0.88rem;
-        color: #E2E8F0;
-    }
+/* Buttons */
+.stButton > button, .stDownloadButton > button{ background:#fff !important; color:var(--gd) !important;
+  border:1px solid var(--g) !important; border-radius:10px !important; font-weight:600 !important; transition:all .15s ease; }
+.stButton > button:hover, .stDownloadButton > button:hover{ background:var(--g) !important; color:#fff !important;
+  box-shadow:0 6px 16px rgba(0,179,134,.28); transform:translateY(-1px); }
+.stButton > button[kind="primary"]{ background:var(--g) !important; color:#fff !important; }
+.stButton > button[kind="primary"]:hover{ background:var(--gd) !important; }
+
+/* Inputs */
+div[data-baseweb="input"] > div, div[data-baseweb="select"] > div{ background:#fff !important; border-color:var(--line) !important;
+  border-radius:10px !important; }
+div[data-baseweb="input"] > div:focus-within, div[data-baseweb="select"] > div:focus-within{ border-color:var(--g) !important; }
+div[data-testid="stSlider"] [role="slider"]{ background:var(--g) !important; }
+
+/* Expanders / frames */
+details{ background:#fff !important; border:1px solid var(--line) !important; border-radius:14px !important; }
+summary{ font-weight:600 !important; color:var(--ink) !important; }
+div[data-testid="stDataFrame"]{ border:1px solid var(--line); border-radius:12px; overflow:hidden; }
+div[data-testid="stPlotlyChart"]{ border:1px solid var(--line); border-radius:14px; padding:6px; background:#fff; }
+
+/* Stock cards */
+.scard{ border:1px solid var(--line); border-radius:14px; padding:14px; background:#fff; margin-bottom:6px; transition:all .15s ease; }
+.scard:hover{ box-shadow:0 8px 24px rgba(27,29,42,.09); transform:translateY(-2px); }
+.scard.active{ border:1.5px solid var(--g); background:linear-gradient(180deg,#fff,#F4FCF9); }
+.scard .top{ display:flex; align-items:center; gap:10px; }
+.scard .av{ width:38px; height:38px; border-radius:10px; color:#fff; font-weight:800; font-size:.85rem;
+  display:flex; align-items:center; justify-content:center; flex-shrink:0; }
+.scard .nm{ font-weight:700; font-size:.92rem; color:var(--ink); line-height:1.15; }
+.scard .sc{ font-size:.72rem; color:var(--mut); }
+.scard .px{ display:flex; justify-content:space-between; align-items:flex-end; margin-top:12px; }
+.scard .p{ font-weight:800; font-size:1.05rem; color:var(--ink); }
+
+/* Verdict & notes */
+.verdict{ border-radius:14px; padding:16px 18px; margin-bottom:10px; }
+.verdict.ok{ background:var(--gl); border:1px solid #BDEBDD; } .verdict.bad{ background:var(--rl); border:1px solid #F7C7BC; }
+.verdict .h{ font-weight:800; font-size:1.02rem; } .verdict.ok .h{ color:var(--gd); } .verdict.bad .h{ color:var(--r); }
+.verdict .s{ font-size:.85rem; color:#4B4E5E; margin-top:4px; }
+.desk-note{ background:var(--bg); border-left:3px solid var(--g); border-radius:0 12px 12px 0;
+  padding:12px 16px; margin-top:10px; font-size:.86rem; color:#44475B; }
 </style>
 """
 st.markdown(CUSTOM_CSS, unsafe_allow_html=True)
+
+
+def html(s: str):
+    """Render an HTML snippet (whitespace collapsed so Markdown never treats it as code)."""
+    st.markdown(" ".join(s.split()), unsafe_allow_html=True)
+
+
+# Streamlit renamed use_container_width -> width="stretch" in newer releases.
+_STRETCH = (
+    {"width": "stretch"}
+    if "width" in inspect.signature(st.plotly_chart).parameters
+    and "width" in inspect.signature(st.button).parameters
+    and "width" in inspect.signature(st.dataframe).parameters
+    else {"use_container_width": True}
+)
+
+AVATAR_COLORS = ["#5367FF", "#00B386", "#F5A524", "#EB5B3C", "#8B5CF6", "#0EA5E9", "#EC4899", "#14B8A6"]
+
+
+def initials(name: str) -> str:
+    parts = re.findall(r"[A-Za-z0-9]+", name or "")
+    if not parts:
+        return "?"
+    return (parts[0][0] + (parts[1][0] if len(parts) > 1 else parts[0][1:2])).upper()
+
+
+def avatar_bg(key: str) -> str:
+    return AVATAR_COLORS[sum(ord(c) for c in key) % len(AVATAR_COLORS)]
+
+
+def pill(val: float, fmt: str = "{:.2f}%") -> str:
+    if val is None or (isinstance(val, float) and np.isnan(val)) or val == 0:
+        return '<span class="pill flat">— 0.00%</span>'
+    cls = "up" if val > 0 else "down"
+    arrow = "▲" if val > 0 else "▼"
+    return f'<span class="pill {cls}">{arrow} {fmt.format(abs(val))}</span>'
+
+
+def style_fig(fig, height=None, legend_top=True):
+    """Apply the shared light 'trading terminal' look to any Plotly figure."""
+    fig.update_layout(
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="rgba(0,0,0,0)",
+        font=dict(family="Inter, sans-serif", color="#44475B", size=12),
+        margin=dict(l=14, r=14, t=34, b=14),
+        hoverlabel=dict(bgcolor="#FFFFFF", bordercolor=LINE, font=dict(color=INK, size=12)),
+        hovermode="x unified" if legend_top else "closest",
+    )
+    if height:
+        fig.update_layout(height=height)
+    if legend_top:
+        fig.update_layout(legend=dict(orientation="h", y=1.14, x=0, bgcolor="rgba(0,0,0,0)"))
+    fig.update_xaxes(gridcolor="#F0F1F5", linecolor=LINE, zeroline=False)
+    fig.update_yaxes(gridcolor="#F0F1F5", linecolor=LINE, zerolinecolor=LINE)
+    return fig
+
 
 # -----------------------------------------------------------------------------
 # 2. GLOBAL MARKET DIRECTORY, MACRO REGIMES & CURATED PE TARGET LISTS
@@ -724,60 +762,97 @@ def load_live_company(ticker: str, country_name: str):
         "hist": hist,
     }
 
+
 # -----------------------------------------------------------------------------
-# 5. TOP GLOBAL MACRO RIBBON & INTERACTIVE CONTINENT / COUNTRY MAP EXPLORER
+# 4b. EXTRA STATE + HISTORY LOADER
 # -----------------------------------------------------------------------------
+if "custom_ticker" not in st.session_state:
+    st.session_state.custom_ticker = ""
+
+
+@st.cache_data(ttl=900, show_spinner=False)
+def load_history(sym: str, period: str, currency: str):
+    interval = "1wk" if period in ("5y", "max") else "1d"
+    try:
+        h = yf.Ticker(sym).history(period=period, interval=interval)
+    except Exception:
+        return pd.DataFrame()
+    if h is None or h.empty:
+        return pd.DataFrame()
+    if currency == "GBP" and float(h["Close"].iloc[-1]) > 100:
+        for c in ["Open", "High", "Low", "Close"]:
+            h[c] = h[c] / 100.0
+    return h
+
+
+def select_target(tk: str):
+    st.session_state.selected_ticker = tk
+    st.session_state.custom_ticker = ""
+    st.toast(f"Loaded {tk} into the LBO model", icon="✅")
+
+
+def clear_custom():
+    st.session_state.custom_ticker = ""
+
+
+# -----------------------------------------------------------------------------
+# 5. BRAND BAR, MARKET TICKER & INTERACTIVE MARKET EXPLORER
+# -----------------------------------------------------------------------------
+html(
+    """
+    <div class="brandbar">
+      <div class="brand"><div class="logo">L</div>
+        <div><div class="brand-t">LeverageLabs</div><div class="brand-s">Global PE &amp; LBO terminal</div></div></div>
+      <div class="live-pill"><span class="live-dot"></span>Live market data</div>
+    </div>
+    """
+)
+
 macro_data = load_macro_indices()
 if macro_data:
-    cells_html = "".join([
-        f'<div class="macro-cell"><span class="macro-title">{m["name"]}</span> '
-        f'<strong>{m["price"]:,.0f}</strong> '
-        f'<span style="color:{"#10B981" if m["chg"] >= 0 else "#F43F5E"};font-weight:700;">({m["chg"]:+.2f}%)</span></div>'
+    cells = "".join(
+        f'<span class="tk"><b>{m["name"]}</b>{m["price"]:,.0f} '
+        f'<span class="{"up" if m["chg"] >= 0 else "down"}">{"▲" if m["chg"] >= 0 else "▼"} {abs(m["chg"]):.2f}%</span></span>'
         for m in macro_data
-    ])
-    st.markdown(f'<div class="macro-ribbon">{cells_html}</div>', unsafe_allow_html=True)
+    )
+    html(f'<div class="marquee"><div class="marquee-track">{cells}{cells}{cells}{cells}</div></div>')
 
-with st.expander("🌍 Interactive Global Market Map & Curated Company Selector (Click Country on Map or Select Below)", expanded=True):
-    # Continent Filter Row
+with st.expander("🌍 Market explorer — pick a continent, click a country on the map, choose a target", expanded=True):
     cont_cols = st.columns(len(CONTINENTS))
     for i, cont in enumerate(CONTINENTS):
         is_active = st.session_state.selected_continent == cont
-        label = f"🟣 {cont}" if is_active else cont
-        if cont_cols[i].button(label, key=f"cont_btn_{cont}", use_container_width=True):
+        if cont_cols[i].button(
+            cont, key=f"cont_btn_{cont}", **_STRETCH, type="primary" if is_active else "secondary"
+        ):
             st.session_state.selected_continent = cont
             valid_countries = [
-                k for k, v in GLOBAL_MARKETS.items()
-                if cont == "All Continents" or v["continent"] == cont
+                k for k, v in GLOBAL_MARKETS.items() if cont == "All Continents" or v["continent"] == cont
             ]
             if st.session_state.selected_country not in valid_countries and valid_countries:
                 new_c = valid_countries[0]
                 st.session_state.selected_country = new_c
                 st.session_state.selected_ticker = GLOBAL_MARKETS[new_c]["companies"][0]["ticker"]
+                st.session_state.custom_ticker = ""
             st.rerun()
 
-    map_col, list_col = st.columns([1.25, 1.05], gap="large")
+    map_col, list_col = st.columns([1.3, 1.0], gap="large")
 
     with map_col:
-        # Build Interactive Obsidian & Royal Purple World Map
         filtered_countries = {
-            k: v for k, v in GLOBAL_MARKETS.items()
+            k: v
+            for k, v in GLOBAL_MARKETS.items()
             if st.session_state.selected_continent == "All Continents"
             or v["continent"] == st.session_state.selected_continent
         }
-
-        iso_list = []
-        z_vals = []
-        hover_texts = []
+        iso_list, z_vals, hover_texts = [], [], []
         for c_name, c_info in filtered_countries.items():
             iso_list.append(c_info["iso3"])
-            # Highlight selected country brighter than peer active countries
-            z_vals.append(100 if c_name == st.session_state.selected_country else 45)
+            z_vals.append(100 if c_name == st.session_state.selected_country else 30)
             hover_texts.append(
-                f"<b>{c_name}</b> ({c_info['exchange']})<br>"
-                f"Currency: {c_info['currency']} ({c_info['curr_sym']}) | Corp Tax: {c_info['tax_rate']:.1f}%<br>"
-                f"Benchmark Senior Debt: {c_info['senior_rate']:.2f}% | Typical Lev: {c_info['typical_lev']:.1f}x<br>"
-                f"Curated Targets: {len(c_info['companies'])} companies<br>"
-                f"<i>Click to select {c_name}</i>"
+                f"<b>{c_name}</b> · {c_info['exchange']}<br>"
+                f"Currency {c_info['currency']} · Tax {c_info['tax_rate']:.1f}%<br>"
+                f"Senior debt {c_info['senior_rate']:.2f}% · Typical lev {c_info['typical_lev']:.1f}x<br>"
+                f"{len(c_info['companies'])} curated targets<br><i>Click to select</i>"
             )
 
         fig_map = go.Figure(
@@ -787,20 +862,14 @@ with st.expander("🌍 Interactive Global Market Map & Curated Company Selector 
                 locationmode="ISO-3",
                 text=hover_texts,
                 hoverinfo="text",
-                colorscale=[
-                    [0.0, "#6D28D9"],
-                    [0.5, "#7E22CE"],
-                    [1.0, "#D946EF"],
-                ],
+                colorscale=[[0.0, "#BFEBDD"], [1.0, GREEN]],
                 zmin=0,
                 zmax=100,
                 showscale=False,
-                marker_line_color="#E9D5FF",
+                marker_line_color="#FFFFFF",
                 marker_line_width=1.0,
             )
         )
-
-        # Zoom map subtly if a specific continent is selected
         scope_map = {
             "All Continents": "world",
             "North America": "north america",
@@ -812,33 +881,29 @@ with st.expander("🌍 Interactive Global Market Map & Curated Company Selector 
             scope=scope_map.get(st.session_state.selected_continent, "world"),
             bgcolor="rgba(0,0,0,0)",
             showframe=False,
-            showcoastlines=True,
-            coastlinecolor="#4C1D95",
+            showcoastlines=False,
             showland=True,
-            landcolor="#140E24",
+            landcolor="#EEF0F4",
             showocean=True,
-            oceancolor="#07050D",
+            oceancolor="#F8FAFD",
             showcountries=True,
-            countrycolor="#2E1065",
+            countrycolor="#FFFFFF",
             projection_type="natural earth",
         )
         fig_map.update_layout(
             paper_bgcolor="rgba(0,0,0,0)",
-            plot_bgcolor="rgba(0,0,0,0)",
-            margin=dict(l=0, r=0, t=5, b=0),
-            height=340,
+            margin=dict(l=0, r=0, t=0, b=0),
+            height=350,
             clickmode="event+select",
+            hoverlabel=dict(bgcolor="#FFFFFF", font=dict(color=INK)),
         )
-
         try:
             map_event = st.plotly_chart(
-                fig_map,
-                use_container_width=True,
-                on_select="rerun",
-                selection_mode="points",
-                key="global_market_map",
+                fig_map, on_select="rerun", selection_mode="points", key="global_market_map", **_STRETCH
             )
             pts = map_event.get("selection", {}).get("points", []) if isinstance(map_event, dict) else []
+            if not pts and hasattr(map_event, "selection"):
+                pts = map_event.selection.get("points", []) if map_event.selection else []
             if pts:
                 clicked_iso = pts[0].get("location")
                 if clicked_iso in ISO_TO_COUNTRY:
@@ -846,86 +911,116 @@ with st.expander("🌍 Interactive Global Market Map & Curated Company Selector 
                     if clicked_country != st.session_state.selected_country:
                         st.session_state.selected_country = clicked_country
                         st.session_state.selected_ticker = GLOBAL_MARKETS[clicked_country]["companies"][0]["ticker"]
+                        st.session_state.custom_ticker = ""
                         st.rerun()
         except TypeError:
-            st.plotly_chart(fig_map, use_container_width=True)
+            st.plotly_chart(fig_map, **_STRETCH)
 
     with list_col:
         country_options = list(filtered_countries.keys())
-        curr_idx = country_options.index(st.session_state.selected_country) if st.session_state.selected_country in country_options else 0
-
+        curr_idx = (
+            country_options.index(st.session_state.selected_country)
+            if st.session_state.selected_country in country_options
+            else 0
+        )
         chosen_country = st.selectbox(
-            "Select Country / Stock Exchange",
+            "Country / exchange",
             country_options,
             index=curr_idx,
             format_func=lambda c: f"{c} — {GLOBAL_MARKETS[c]['exchange']} ({GLOBAL_MARKETS[c]['currency']})",
+            on_change=clear_custom,
         )
         if chosen_country != st.session_state.selected_country:
             st.session_state.selected_country = chosen_country
             st.session_state.selected_ticker = GLOBAL_MARKETS[chosen_country]["companies"][0]["ticker"]
+            st.session_state.custom_ticker = ""
             st.rerun()
 
         c_meta = GLOBAL_MARKETS[st.session_state.selected_country]
-
-        # Sector Filter + Curated Company Dropdown
         all_country_cos = c_meta["companies"]
-        sectors = ["All Sectors"] + sorted(list(set(c["sector"] for c in all_country_cos)))
-        chosen_sector = st.selectbox("Filter by Sector", sectors, index=0)
-
-        filtered_cos = [
-            c for c in all_country_cos
-            if chosen_sector == "All Sectors" or c["sector"] == chosen_sector
-        ]
+        sectors = ["All sectors"] + sorted(set(c["sector"] for c in all_country_cos))
+        chosen_sector = st.selectbox("Sector", sectors, index=0)
+        filtered_cos = [c for c in all_country_cos if chosen_sector == "All sectors" or c["sector"] == chosen_sector]
         if not filtered_cos:
             filtered_cos = all_country_cos
 
         co_tickers = [c["ticker"] for c in filtered_cos]
         tk_idx = co_tickers.index(st.session_state.selected_ticker) if st.session_state.selected_ticker in co_tickers else 0
-
         chosen_tk = st.selectbox(
-            f"Select Target Company ({len(filtered_cos)} available in {st.session_state.selected_country})",
+            f"Target company ({len(filtered_cos)} in {st.session_state.selected_country})",
             co_tickers,
             index=tk_idx,
             format_func=lambda t: next(
-                (f"{c['name']} ({c['ticker']}) · {c['sector']}" for c in filtered_cos if c["ticker"] == t),
-                t,
+                (f"{c['name']} ({c['ticker']}) · {c['sector']}" for c in filtered_cos if c["ticker"] == t), t
             ),
+            on_change=clear_custom,
         )
         if chosen_tk != st.session_state.selected_ticker:
             st.session_state.selected_ticker = chosen_tk
             st.rerun()
 
-        st.markdown(
-            f'<div class="desk-note"><strong>🏛️ {st.session_state.selected_country} Capital Markets Desk:</strong> '
-            f'{c_meta["desk_note"]}</div>',
-            unsafe_allow_html=True,
+        cc1, cc2 = st.columns([2.2, 1])
+        with cc1:
+            custom_in = st.text_input(
+                "Or analyse any Yahoo Finance ticker",
+                value="",
+                placeholder="e.g. AAPL, INFY.NS, 7203.T",
+                label_visibility="visible",
+            )
+        with cc2:
+            st.markdown("<div style='height:1.65rem'></div>", unsafe_allow_html=True)
+            if st.button("Analyse →", **_STRETCH, type="primary"):
+                if custom_in.strip():
+                    st.session_state.custom_ticker = custom_in.strip().upper()
+                    st.toast(f"Analysing {st.session_state.custom_ticker}", icon="🔎")
+                    st.rerun()
+        if st.session_state.custom_ticker:
+            st.caption(
+                f"Custom ticker **{st.session_state.custom_ticker}** is active (using {st.session_state.selected_country} debt & tax assumptions). "
+                "Pick any curated company above to go back."
+            )
+
+        html(
+            f'<div class="desk-note"><b>🏛️ {st.session_state.selected_country} capital markets:</b> {c_meta["desk_note"]}</div>'
         )
 
 # -----------------------------------------------------------------------------
 # 6. LOAD LIVE DATA FOR SELECTED TARGET & SIDEBAR LBO CONTROLS
 # -----------------------------------------------------------------------------
 active_country = st.session_state.selected_country
-active_ticker = st.session_state.selected_ticker
+active_ticker = st.session_state.custom_ticker or st.session_state.selected_ticker
 country_cfg = GLOBAL_MARKETS[active_country]
 curr_sym = country_cfg["curr_sym"]
 curr_code = country_cfg["currency"]
 
-with st.sidebar:
-    st.markdown("## 🟣 LBO Automator")
-    st.caption(f"{active_country} · {country_cfg['exchange']}")
 
-    c_mode, c_ref = st.columns([2.2, 1])
+def set_preset(preset: dict):
+    st.session_state[f"k_sr_{active_country}"] = preset["sr"]
+    st.session_state[f"k_sub_{active_country}"] = preset["sub"]
+    st.session_state["k_sweep"] = preset["sweep"]
+    st.session_state["k_hold"] = preset["hold"]
+    st.toast(f"{preset['label']} structure applied", icon="⚙️")
+
+
+with st.sidebar:
+    html('<div class="brand"><div class="logo">L</div><div><div class="brand-t">LBO Automator</div>'
+         f'<div class="brand-s">{active_country} · {country_cfg["exchange"]}</div></div></div>')
+    st.write("")
+
+    c_mode, c_ref = st.columns([3, 1])
     with c_mode:
         data_mode = st.radio("Data source", ["Live market", "Manual override"], horizontal=True)
     with c_ref:
-        if st.button("↻ Sync", help="Refresh live market quotes & filings"):
+        st.markdown("<div style='height:1.65rem'></div>", unsafe_allow_html=True)
+        if st.button("↻", help="Refresh live market quotes & filings", **_STRETCH):
             st.cache_data.clear()
+            st.toast("Live data refreshed", icon="🔄")
             st.rerun()
 
     auto_local_rates = st.toggle(
         "Auto-calibrate local debt & tax rates",
         value=True,
-        help="Automatically sets Senior/Sub interest rates, leverage, and corporate tax rate to the selected country's market benchmark.",
+        help="Sets senior/sub interest rates, leverage and tax to the selected country's market benchmark.",
     )
 
     with st.spinner(f"Loading live financials for {active_ticker}..."):
@@ -933,14 +1028,14 @@ with st.sidebar:
 
     if data_mode == "Live market":
         if live_payload["has_live_price"] and live_payload["has_financials"]:
-            st.success(f"LIVE: **{live_payload['name']}** ({live_payload['symbol']})")
+            st.success(f"Live: **{live_payload['name']}** ({live_payload['symbol']})")
         elif live_payload["has_live_price"]:
-            st.info(f"Live price connected for **{live_payload['symbol']}**.")
+            st.info(f"Live price connected for **{live_payload['symbol']}** (using baseline financials).")
         else:
             st.warning(f"Using baseline figures for {active_ticker}.")
 
-    scenario_choice = st.selectbox("Operating Scenario", ["Base", "Upside", "Downside"], index=0)
-    target_hurdle_irr = st.number_input("Sponsor Hurdle IRR (%)", min_value=5.0, max_value=45.0, value=20.0, step=1.0)
+    scenario_choice = st.radio("Operating scenario", ["Downside", "Base", "Upside"], index=1, horizontal=True)
+    target_hurdle_irr = st.number_input("Sponsor hurdle IRR (%)", min_value=5.0, max_value=45.0, value=20.0, step=1.0)
 
     def_name = live_payload["name"] if data_mode == "Live market" else "Custom Target"
     def_rev = live_payload["rev"] if data_mode == "Live market" else 1000.0
@@ -960,40 +1055,54 @@ with st.sidebar:
     if data_mode == "Live market" and live_payload["trading_ev_ebitda"]:
         default_entry = float(round(min(max(live_payload["trading_ev_ebitda"], 5.0), 22.0) * 2) / 2)
 
-    with st.expander(f"Company financials ({curr_sym} millions)", expanded=True):
-        target_name = st.text_input("Target Name", value=def_name)
+    st.markdown("**Quick capital structure**")
+    p1, p2, p3 = st.columns(3)
+    presets = {
+        "Safe": dict(label="Conservative", sr=2.5, sub=0.5, sweep=100.0, hold=5),
+        "Market": dict(label="Market", sr=def_sr_lev, sub=def_sub_lev, sweep=80.0, hold=5),
+        "Max": dict(label="Aggressive", sr=4.5, sub=2.0, sweep=60.0, hold=5),
+    }
+    p1.button("Safe", on_click=set_preset, args=(presets["Safe"],), **_STRETCH)
+    p2.button("Market", on_click=set_preset, args=(presets["Market"],), **_STRETCH)
+    p3.button("Max", on_click=set_preset, args=(presets["Max"],), **_STRETCH)
+
+    with st.expander(f"Company financials ({curr_sym} millions)", expanded=False):
+        target_name = st.text_input("Target name", value=def_name, key=f"k_name_{active_ticker}_{data_mode}")
         c1, c2 = st.columns(2)
         with c1:
-            ltm_rev = st.number_input("LTM Revenue", min_value=0.1, value=float(def_rev), step=50.0)
-            da_pct = st.number_input("D&A % rev", min_value=0.0, max_value=40.0, value=float(def_da), step=0.5)
+            ltm_rev = st.number_input("LTM revenue", min_value=0.1, value=float(def_rev), step=50.0, key=f"k_rev_{active_ticker}_{data_mode}")
+            da_pct = st.number_input("D&A % rev", min_value=0.0, max_value=40.0, value=float(def_da), step=0.5, key=f"k_da_{active_ticker}_{data_mode}")
             nwc_pct = st.number_input("NWC % of Δrev", min_value=-20.0, max_value=50.0, value=10.0, step=1.0)
-            cash_bs = st.number_input("Cash", min_value=0.0, value=float(def_cash), step=10.0)
+            cash_bs = st.number_input("Cash", min_value=0.0, value=float(def_cash), step=10.0, key=f"k_cash_{active_ticker}_{data_mode}")
         with c2:
-            ltm_ebitda = st.number_input("LTM EBITDA", min_value=0.1, value=float(def_ebitda), step=10.0)
-            capex_pct = st.number_input("Capex % rev", min_value=0.0, max_value=40.0, value=float(def_capex), step=0.5)
-            tax_rate = st.number_input("Corp Tax %", min_value=0.0, max_value=50.0, value=def_tax, step=0.5)
-            existing_debt = st.number_input("Existing debt", min_value=0.0, value=float(def_debt), step=10.0)
+            ltm_ebitda = st.number_input("LTM EBITDA", min_value=0.1, value=float(def_ebitda), step=10.0, key=f"k_ebitda_{active_ticker}_{data_mode}")
+            capex_pct = st.number_input("Capex % rev", min_value=0.0, max_value=40.0, value=float(def_capex), step=0.5, key=f"k_capex_{active_ticker}_{data_mode}")
+            tax_rate = st.number_input("Corp tax %", min_value=0.0, max_value=50.0, value=def_tax, step=0.5, key=f"k_tax_{active_country}_{auto_local_rates}")
+            existing_debt = st.number_input("Existing debt", min_value=0.0, value=float(def_debt), step=10.0, key=f"k_debt_{active_ticker}_{data_mode}")
 
-    with st.expander("Valuation & Hold Period", expanded=True):
-        entry_mult = st.slider("Entry EV / EBITDA (x)", 3.0, 28.0, default_entry, 0.5)
-        exit_mult = st.slider("Exit EV / EBITDA (x)", 3.0, 28.0, default_entry, 0.5)
-        hold_years = st.slider("Hold Period (Years)", 3, 7, 5, 1)
-        tx_fee_pct = st.slider("Transaction Fees (% EV)", 0.0, 5.0, 2.0, 0.25)
-        fin_fee_pct = st.slider("Financing Fees (% Debt)", 0.0, 5.0, 2.0, 0.25)
-        min_cash = st.number_input(f"Minimum Cash ({curr_sym}M)", min_value=0.0, value=round(ltm_rev * 0.02, 1), step=5.0)
+    with st.expander("Valuation & hold period", expanded=True):
+        entry_mult = st.slider("Entry EV / EBITDA (x)", 3.0, 28.0, default_entry, 0.5, key=f"k_entry_{active_ticker}_{data_mode}")
+        exit_mult = st.slider("Exit EV / EBITDA (x)", 3.0, 28.0, default_entry, 0.5, key=f"k_exit_{active_ticker}_{data_mode}")
+        hold_years = st.slider("Hold period (years)", 3, 7, 5, 1, key="k_hold")
+        tx_fee_pct = st.slider("Transaction fees (% EV)", 0.0, 5.0, 2.0, 0.25)
+        fin_fee_pct = st.slider("Financing fees (% debt)", 0.0, 5.0, 2.0, 0.25)
+        min_cash = st.number_input(f"Minimum cash ({curr_sym}M)", min_value=0.0, value=round(ltm_rev * 0.02, 1), step=5.0, key=f"k_mincash_{active_ticker}_{ltm_rev}")
 
-    with st.expander("Debt Tranches & Cash Sweep", expanded=False):
-        senior_x = st.slider("Senior Term Loan (x EBITDA)", 0.0, 6.5, def_sr_lev, 0.25)
-        senior_rate = st.slider("Senior Interest Rate (%)", 1.0, 18.0, def_sr_rate, 0.25)
-        senior_amort = st.slider("Senior Mandatory Amort (%/yr)", 0.0, 20.0, 5.0, 1.0)
-        sub_x = st.slider("Subordinated Notes (x EBITDA)", 0.0, 4.0, def_sub_lev, 0.25)
-        sub_rate = st.slider("Subordinated Interest Rate (%)", 3.0, 22.0, def_sub_rate, 0.25)
-        cash_sweep = st.slider("Excess FCF Cash Sweep (%)", 0.0, 100.0, 80.0, 5.0)
+    with st.expander("Debt tranches & cash sweep", expanded=True):
+        senior_x = st.slider("Senior term loan (x EBITDA)", 0.0, 6.5, def_sr_lev, 0.25, key=f"k_sr_{active_country}")
+        senior_rate = st.slider("Senior interest rate (%)", 1.0, 18.0, def_sr_rate, 0.25, key=f"k_srr_{active_country}_{auto_local_rates}")
+        senior_amort = st.slider("Senior mandatory amort (%/yr)", 0.0, 20.0, 5.0, 1.0)
+        sub_x = st.slider("Subordinated notes (x EBITDA)", 0.0, 4.0, def_sub_lev, 0.25, key=f"k_sub_{active_country}")
+        sub_rate = st.slider("Subordinated interest rate (%)", 3.0, 22.0, def_sub_rate, 0.25, key=f"k_subr_{active_country}_{auto_local_rates}")
+        cash_sweep = st.slider("Excess FCF cash sweep (%)", 0.0, 100.0, 80.0, 5.0, key="k_sweep")
 
-    with st.expander("Operating Growth & Margins", expanded=False):
+    with st.expander("Operating growth & margins", expanded=False):
         base_margin_default = round((ltm_ebitda / ltm_rev) * 100, 1) if ltm_rev > 0 else 20.0
-        rev_growth = st.slider("Annual Revenue Growth (%)", -5.0, 30.0, 6.5, 0.5)
-        ebitda_margin = st.slider("Target EBITDA Margin (%)", 2.0, 70.0, float(min(max(base_margin_default, 2.0), 70.0)), 0.5)
+        rev_growth = st.slider("Annual revenue growth (%)", -5.0, 30.0, 6.5, 0.5)
+        ebitda_margin = st.slider(
+            "Target EBITDA margin (%)", 2.0, 70.0, float(min(max(base_margin_default, 2.0), 70.0)), 0.5,
+            key=f"k_margin_{active_ticker}_{ltm_ebitda}_{ltm_rev}",
+        )
 
 scen_adj = {
     "Base": {"g_delta": 0.0, "m_delta": 0.0, "exit_delta": 0.0},
@@ -1135,75 +1244,221 @@ def compute_lbo(e_mult, x_mult, years, s_lev, sub_lev, g_rate, m_rate):
 res = compute_lbo(entry_mult, eff_exit_mult, hold_years, senior_x, sub_x, eff_growth, eff_margin)
 df_model = res["df"]
 
-# -----------------------------------------------------------------------------
-# 8. TARGET DEAL HEADER, LIVE TICKER STRIP & KPI RIBBON
-# -----------------------------------------------------------------------------
-st.markdown(f"# {target_name} · LBO")
 
-if live_payload["has_live_price"]:
-    chg_color = "#10B981" if live_payload["day_chg_pct"] >= 0 else "#F43F5E"
-    tr_ev_eb = f"{live_payload['trading_ev_ebitda']:.1f}x" if live_payload["trading_ev_ebitda"] else "N/A"
-    prem_disc = ""
-    if live_payload["trading_ev_ebitda"] and live_payload["trading_ev_ebitda"] > 0:
-        diff_pct = ((entry_mult / live_payload["trading_ev_ebitda"]) - 1.0) * 100.0
-        prem_disc = f" ({diff_pct:+.0f}% vs LBO Entry)"
+# -----------------------------------------------------------------------------
+# 7b. EXTRA ANALYTICS HELPERS
+# -----------------------------------------------------------------------------
+def max_entry_for_hurdle(target_irr: float):
+    """Highest entry multiple that still clears the hurdle IRR (bisection)."""
+    lo, hi = 2.0, 40.0
+    if compute_lbo(lo, eff_exit_mult, hold_years, senior_x, sub_x, eff_growth, eff_margin)["irr"] < target_irr:
+        return None
+    for _ in range(28):
+        mid = (lo + hi) / 2
+        irr_mid = compute_lbo(mid, eff_exit_mult, hold_years, senior_x, sub_x, eff_growth, eff_margin)["irr"]
+        if irr_mid >= target_irr:
+            lo = mid
+        else:
+            hi = mid
+    return lo
 
-    st.markdown(
+
+def heat(df: pd.DataFrame) -> go.Figure:
+    z = df.values
+    fig = go.Figure(
+        go.Heatmap(
+            z=z,
+            x=list(df.columns),
+            y=list(df.index),
+            colorscale=[[0, RED], [0.5, "#FFFFFF"], [1, GREEN]],
+            zmin=target_hurdle_irr - 15,
+            zmax=target_hurdle_irr + 15,
+            text=[[f"{v:.1f}%" for v in row] for row in z],
+            texttemplate="%{text}",
+            textfont=dict(size=13, color=INK),
+            hovertemplate="%{y}  ×  %{x}<br><b>IRR %{z:.1f}%</b><extra></extra>",
+            showscale=False,
+            xgap=3,
+            ygap=3,
+        )
+    )
+    fig.update_yaxes(autorange="reversed")
+    style_fig(fig, 330, legend_top=False)
+    return fig
+
+
+def build_xlsx():
+    try:
+        buf = io.BytesIO()
+        with pd.ExcelWriter(buf, engine="openpyxl") as xw:
+            pd.DataFrame(
+                {
+                    "Metric": ["Target", "Ticker", "Market", "Scenario", "Hold (yrs)", "Entry EV/EBITDA", "Exit EV/EBITDA",
+                               "Purchase EV", "Sponsor equity", "Exit equity", "MOIC", "IRR %"],
+                    "Value": [target_name, active_ticker, active_country, scenario_choice, hold_years, entry_mult,
+                              eff_exit_mult, res["purchase_ev"], res["sponsor_equity"], res["exit_equity"],
+                              round(res["moic"], 3), round(res["irr"], 2)],
+                }
+            ).to_excel(xw, sheet_name="Summary", index=False)
+            df_su.to_excel(xw, sheet_name="Sources & Uses", index=False)
+            df_model.to_excel(xw, sheet_name="Operating & Debt", index=False)
+            df_mat1.to_excel(xw, sheet_name="IRR Sensitivity")
+            df_scen.to_excel(xw, sheet_name="Scenarios", index=False)
+        return buf.getvalue()
+    except Exception:
+        return None
+
+
+# -----------------------------------------------------------------------------
+# 8. DEAL HERO, STAT STRIP & KPI RIBBON
+# -----------------------------------------------------------------------------
+lp = live_payload
+if lp["has_live_price"]:
+    chg = lp["day_chg_pct"]
+    price_html = (
+        f'<div class="hero-px">{curr_sym}{lp["price"]:,.2f}</div>{pill(chg)}'
+    )
+else:
+    price_html = '<span class="pill flat">Baseline figures · no live quote</span>'
+
+html(
+    f"""
+    <div class="hero">
+      <div class="hero-l">
+        <div class="avatar" style="background:{avatar_bg(active_ticker)}">{initials(target_name)}</div>
+        <div><div class="hero-name">{target_name}</div>
+        <div class="hero-sub">{lp["symbol"]} · {lp["exchange"]} · {lp["sector"]}</div></div>
+      </div>
+      <div class="hero-r">{price_html}</div>
+    </div>
+    """
+)
+
+if lp["has_live_price"]:
+    rng_pos = 0.5
+    if lp["high_52"] > lp["low_52"] > 0:
+        rng_pos = min(max((lp["price"] - lp["low_52"]) / (lp["high_52"] - lp["low_52"]), 0.0), 1.0)
+    tr = lp["trading_ev_ebitda"]
+    tr_txt = f"{tr:.1f}x" if tr else "N/A"
+    diff = ""
+    if tr:
+        d = (entry_mult / tr - 1.0) * 100.0
+        diff = f'<span class="{"up" if d <= 0 else "down"}" style="font-size:.74rem"> LBO entry {d:+.0f}%</span>'
+    html(
         f"""
-        <div class="ticker-strip">
-            <div style="font-size:0.88rem;"><span class="live-dot"></span><strong>{live_payload['symbol']}</strong> · {active_country} ({live_payload['exchange']})</div>
-            <div style="font-size:0.88rem;color:#CBD5E1;">Live Price: <strong style="color:#FFF;font-size:1rem;">{curr_sym}{live_payload['price']:,.2f}</strong> <span style="color:{chg_color};font-weight:700;">({live_payload['day_chg_pct']:+.2f}%)</span></div>
-            <div style="font-size:0.88rem;color:#CBD5E1;">52W Range: <strong style="color:#FFF;">{curr_sym}{live_payload['low_52']:,.2f} – {curr_sym}{live_payload['high_52']:,.2f}</strong></div>
-            <div style="font-size:0.88rem;color:#CBD5E1;">Market Cap: <strong style="color:#FFF;">{curr_sym}{live_payload['mkt_cap_m']:,.0f}M</strong></div>
-            <div style="font-size:0.88rem;color:#CBD5E1;">Live EV: <strong style="color:#FFF;">{curr_sym}{live_payload['live_ev_m']:,.0f}M</strong></div>
-            <div style="font-size:0.88rem;color:#CBD5E1;">Public EV/EBITDA: <strong style="color:#FFF;">{tr_ev_eb}</strong><span style="color:#C084FC;font-size:0.8rem;">{prem_disc}</span></div>
+        <div class="stats">
+          <div class="stat"><div class="l">Market cap</div><div class="v">{curr_sym}{lp["mkt_cap_m"]:,.0f}M</div></div>
+          <div class="stat"><div class="l">Enterprise value</div><div class="v">{curr_sym}{lp["live_ev_m"]:,.0f}M</div></div>
+          <div class="stat"><div class="l">Public EV / EBITDA</div><div class="v">{tr_txt}{diff}</div></div>
+          <div class="stat"><div class="l">LTM revenue · EBITDA</div><div class="v">{curr_sym}{ltm_rev:,.0f}M · {curr_sym}{ltm_ebitda:,.0f}M</div></div>
+          <div class="stat"><div class="l">52-week range</div>
+            <div class="v" style="font-size:.88rem">{curr_sym}{lp["low_52"]:,.2f} – {curr_sym}{lp["high_52"]:,.2f}</div>
+            <div class="rng"><i style="left:{rng_pos*100:.0f}%"></i></div></div>
         </div>
-        """,
-        unsafe_allow_html=True,
+        """
     )
 
-st.markdown(
-    f'<span class="deal-badge">{active_country.upper()} · {curr_code} ({curr_sym}M)</span>'
-    f'<span class="deal-badge">SECTOR: {live_payload["sector"].upper()}</span>'
-    f'<span class="deal-badge">SCENARIO: {scenario_choice.upper()}</span>'
-    f'<span class="deal-badge">{hold_years}-YEAR HOLD</span>'
-    f'<span class="deal-badge">SENIOR DEBT: {senior_rate:.2f}% | TAX: {tax_rate:.1f}%</span>',
-    unsafe_allow_html=True,
+html(
+    f'<span class="badge g">{active_country.upper()} · {curr_code} ({curr_sym}M)</span>'
+    f'<span class="badge">SCENARIO · {scenario_choice.upper()}</span>'
+    f'<span class="badge">{hold_years}-YEAR HOLD</span>'
+    f'<span class="badge">SENIOR {senior_rate:.2f}% · SUB {sub_rate:.2f}% · TAX {tax_rate:.1f}%</span>'
 )
 
 irr_spread = res["irr"] - target_hurdle_irr
 m1, m2, m3, m4, m5 = st.columns(5)
-m1.metric("IRR", f"{res['irr']:.1f}%", f"{irr_spread:+.1f} pts vs {target_hurdle_irr:.0f}% target")
-m2.metric("MOIC", f"{res['moic']:.2f}x", f"{curr_sym}{res['exit_equity'] - res['sponsor_equity']:,.0f}M net gain")
-m3.metric("Sponsor equity", f"{curr_sym}{res['sponsor_equity']:,.0f}M", f"{(res['sponsor_equity']/res['total_sources'])*100:.1f}% of cap")
-m4.metric("Entry / Exit EV", f"{entry_mult:.1f}x → {eff_exit_mult:.1f}x", f"{curr_sym}{res['purchase_ev']:,.0f}M → {curr_sym}{res['exit_ev']:,.0f}M")
-m5.metric("Exit equity", f"{curr_sym}{res['exit_equity']:,.0f}M", f"Net debt: {curr_sym}{res['end_debt'] - res['end_cash']:,.0f}M")
+m1.metric("IRR", f"{res['irr']:.1f}%", f"{irr_spread:+.1f} pts vs {target_hurdle_irr:.0f}% hurdle")
+m2.metric("MOIC", f"{res['moic']:.2f}x", f"{curr_sym}{res['exit_equity'] - res['sponsor_equity']:,.0f}M gain")
+m3.metric("Sponsor equity", f"{curr_sym}{res['sponsor_equity']:,.0f}M", f"{(res['sponsor_equity']/res['total_sources'])*100:.1f}% of capital", delta_color="off")
+m4.metric("Entry → exit EV", f"{entry_mult:.1f}x → {eff_exit_mult:.1f}x", f"{curr_sym}{res['purchase_ev']:,.0f}M → {curr_sym}{res['exit_ev']:,.0f}M", delta_color="off")
+m5.metric("Exit equity", f"{curr_sym}{res['exit_equity']:,.0f}M", f"Net debt {curr_sym}{res['end_debt'] - res['end_cash']:,.0f}M", delta_color="off")
 
-st.markdown("<br>", unsafe_allow_html=True)
+st.write("")
 
 # -----------------------------------------------------------------------------
-# 9. SEVEN INTERACTIVE TABS
+# 9. INTERACTIVE TABS
 # -----------------------------------------------------------------------------
-tab_over, tab_board, tab_op, tab_sens, tab_scen, tab_comp, tab_exp = st.tabs([
-    "Overview",
-    f"{active_country} Market Board",
-    "Operating model & debt",
-    "Sensitivities",
-    "Scenarios",
-    "Company & Chart",
-    "Export",
-])
+tab_over, tab_board, tab_op, tab_sens, tab_scen, tab_mc, tab_comp, tab_exp = st.tabs(
+    ["Overview", f"{active_country} market", "Operating & debt", "Sensitivities", "Scenarios", "Monte Carlo", "Company & chart", "Export"]
+)
 
-# === TAB 1: OVERVIEW ===
+# === OVERVIEW ===
 with tab_over:
-    col_su, col_wf = st.columns([1.05, 1.15], gap="large")
+    col_a, col_b = st.columns([1.55, 1], gap="large")
 
+    with col_a:
+        st.subheader("Where the return comes from")
+        wf_labels = ["Sponsor equity", "EBITDA growth", "Multiple expansion", "Debt paydown & cash", "Fees drag", "Exit equity"]
+        wf_values = [res["sponsor_equity"], res["attr_ebitda"], res["attr_multiple"], res["attr_debt_cash"], res["attr_fees"], res["exit_equity"]]
+        wf_measures = ["absolute", "relative", "relative", "relative", "relative", "total"]
+        fig_wf = go.Figure(
+            go.Waterfall(
+                orientation="v", measure=wf_measures, x=wf_labels, y=wf_values,
+                text=[f"{curr_sym}{v:+,.0f}M" if m == "relative" else f"{curr_sym}{v:,.0f}M" for v, m in zip(wf_values, wf_measures)],
+                textposition="outside", textfont=dict(color=INK, size=12),
+                connector=dict(line=dict(color="#D5D8E2", width=1.2, dash="dot")),
+                increasing=dict(marker=dict(color=GREEN)),
+                decreasing=dict(marker=dict(color=RED)),
+                totals=dict(marker=dict(color=BLUE)),
+                hovertemplate="%{x}<br><b>%{y:,.1f}</b><extra></extra>",
+            )
+        )
+        lo_y = min(0.0, min(np.cumsum([wf_values[0]] + wf_values[1:5]))) * 1.2
+        fig_wf.update_layout(yaxis=dict(title=f"{curr_sym} millions", range=[lo_y, max(res["exit_equity"], res["sponsor_equity"]) * 1.3 + 1]), showlegend=False)
+        style_fig(fig_wf, 400, legend_top=False)
+        st.plotly_chart(fig_wf, **_STRETCH)
+
+    with col_b:
+        st.subheader("Deal verdict")
+        max_entry = max_entry_for_hurdle(target_hurdle_irr)
+        if irr_spread >= 0:
+            html(
+                f'<div class="verdict ok"><div class="h">✓ Clears the {target_hurdle_irr:.0f}% hurdle</div>'
+                f'<div class="s">IRR of {res["irr"]:.1f}% is {irr_spread:.1f} pts above target, returning {res["moic"]:.2f}x in {hold_years} years.</div></div>'
+            )
+        else:
+            html(
+                f'<div class="verdict bad"><div class="h">✗ Misses the {target_hurdle_irr:.0f}% hurdle</div>'
+                f'<div class="s">IRR of {res["irr"]:.1f}% is {abs(irr_spread):.1f} pts short. Try a lower entry price, more leverage or a longer sweep.</div></div>'
+            )
+        if max_entry:
+            max_ev = max_entry * ltm_ebitda
+            st.metric(f"Max entry multiple for {target_hurdle_irr:.0f}% IRR", f"{max_entry:.1f}x", f"{curr_sym}{max_ev:,.0f}M walk-away EV", delta_color="off")
+        else:
+            st.metric(f"Max entry multiple for {target_hurdle_irr:.0f}% IRR", "Not reachable", "Hurdle too high for these assumptions", delta_color="off")
+
+        gmax = max(40.0, res["irr"] * 1.25, target_hurdle_irr * 1.6)
+        fig_g = go.Figure(
+            go.Indicator(
+                mode="gauge+number+delta",
+                value=res["irr"],
+                number=dict(suffix="%", font=dict(size=34, color=INK)),
+                delta=dict(reference=target_hurdle_irr, suffix=" pts", increasing=dict(color=GREEN), decreasing=dict(color=RED)),
+                gauge=dict(
+                    axis=dict(range=[min(0, res["irr"]), gmax], tickcolor=MUTED),
+                    bar=dict(color=GREEN if irr_spread >= 0 else RED, thickness=0.28),
+                    bgcolor="#FFFFFF",
+                    borderwidth=0,
+                    steps=[
+                        dict(range=[min(0, res["irr"]), target_hurdle_irr * 0.75], color=RED_L),
+                        dict(range=[target_hurdle_irr * 0.75, target_hurdle_irr], color="#FFF4D6"),
+                        dict(range=[target_hurdle_irr, gmax], color=GREEN_L),
+                    ],
+                    threshold=dict(line=dict(color=INK, width=3), thickness=0.8, value=target_hurdle_irr),
+                ),
+            )
+        )
+        style_fig(fig_g, 215, legend_top=False)
+        fig_g.update_layout(margin=dict(l=20, r=20, t=20, b=0))
+        st.plotly_chart(fig_g, **_STRETCH)
+
+    col_su, col_cap = st.columns([1.35, 1], gap="large")
     with col_su:
         st.subheader("Sources & uses")
         su_rows = [
             ("Source", "Senior term loan", res["senior_init"], res["senior_init"] / res["total_sources"] * 100),
             ("Source", "Subordinated notes", res["sub_init"], res["sub_init"] / res["total_sources"] * 100),
-            ("Source", "Existing cash utilized", res["cash_used"], res["cash_used"] / res["total_sources"] * 100),
+            ("Source", "Existing cash utilised", res["cash_used"], res["cash_used"] / res["total_sources"] * 100),
             ("Source", "Sponsor equity", res["sponsor_equity"], res["sponsor_equity"] / res["total_sources"] * 100),
             ("Source", "Total sources", res["total_sources"], 100.0),
             ("Use", "Purchase enterprise value", res["purchase_ev"], res["purchase_ev"] / res["total_uses"] * 100),
@@ -1215,211 +1470,185 @@ with tab_over:
         ]
         df_su = pd.DataFrame(su_rows, columns=["Side", "Item", f"Amount ({curr_sym}M)", "% of total"])
         st.dataframe(
-            df_su.style.format({f"Amount ({curr_sym}M)": "{:,.1f}", "% of total": "{:.1f}%"}),
-            use_container_width=True,
+            df_su,
             hide_index=True,
             height=425,
+            column_config={
+                f"Amount ({curr_sym}M)": st.column_config.NumberColumn(format="%,.1f"),
+                "% of total": st.column_config.ProgressColumn(format="%.1f%%", min_value=0, max_value=100),
+            },
+            **_STRETCH,
         )
 
-    with col_wf:
-        st.subheader("Where the return comes from")
-        wf_labels = [
-            "Sponsor<br>equity",
-            "EBITDA<br>growth",
-            "Multiple<br>expansion",
-            "Debt paydown<br>& cash",
-            "Fees<br>drag",
-            "Exit<br>equity",
-        ]
-        wf_values = [
-            res["sponsor_equity"],
-            res["attr_ebitda"],
-            res["attr_multiple"],
-            res["attr_debt_cash"],
-            res["attr_fees"],
-            res["exit_equity"],
-        ]
-        wf_measures = ["absolute", "relative", "relative", "relative", "relative", "total"]
-
-        fig_wf = go.Figure(
-            go.Waterfall(
-                orientation="v",
-                measure=wf_measures,
-                x=wf_labels,
-                y=wf_values,
-                text=[f"{v:+,.0f}" if m == "relative" else f"{v:,.0f}" for v, m in zip(wf_values, wf_measures)],
-                textposition="outside",
-                textfont=dict(color="#F3F0FF", size=12),
-                connector=dict(line=dict(color="rgba(192, 132, 252, 0.35)", width=1.5, dash="dot")),
-                increasing=dict(marker=dict(color="#9333EA", line=dict(color="#C084FC", width=1.5))),
-                decreasing=dict(marker=dict(color="#F43F5E", line=dict(color="#FDA4AF", width=1.5))),
-                totals=dict(marker=dict(color="#3B0764", line=dict(color="#A855F7", width=2))),
+    with col_cap:
+        st.subheader("Capital structure at close")
+        fig_cap = go.Figure(
+            go.Pie(
+                labels=["Senior loan", "Subordinated notes", "Balance-sheet cash", "Sponsor equity"],
+                values=[res["senior_init"], res["sub_init"], res["cash_used"], res["sponsor_equity"]],
+                hole=0.62,
+                marker=dict(colors=[BLUE, "#9AA5FF", "#C9CCD8", GREEN], line=dict(color="#FFFFFF", width=2)),
+                textinfo="percent",
+                hovertemplate="%{label}<br>%{value:,.1f}M · %{percent}<extra></extra>",
+                sort=False,
             )
         )
-        max_y = max(res["exit_equity"], res["sponsor_equity"]) * 1.25
-        fig_wf.update_layout(
-            paper_bgcolor="rgba(0,0,0,0)",
-            plot_bgcolor="rgba(17,13,30,0.65)",
-            font=dict(color="#E9D5FF"),
-            height=425,
-            margin=dict(l=20, r=20, t=30, b=20),
-            yaxis=dict(
-                gridcolor="rgba(168, 85, 247, 0.14)",
-                zerolinecolor="rgba(168, 85, 247, 0.3)",
-                range=[0, max(max_y, 100)],
-                title=f"{curr_sym} Millions",
-            ),
-            xaxis=dict(gridcolor="rgba(0,0,0,0)"),
-            showlegend=False,
+        fig_cap.update_layout(
+            annotations=[dict(text=f"<b>{curr_sym}{res['total_sources']:,.0f}M</b><br>total", showarrow=False, font=dict(size=15, color=INK))],
+            legend=dict(orientation="h", y=-0.05),
         )
-        st.plotly_chart(fig_wf, use_container_width=True)
+        style_fig(fig_cap, 425, legend_top=False)
+        st.plotly_chart(fig_cap, **_STRETCH)
 
     entry_lev_total = res["total_new_debt"] / ltm_ebitda
     yr1_cov = df_model["Int Coverage (x)"].iloc[0]
     exit_net_lev = df_model["Net Lev (x)"].iloc[-1]
-    c_diag1, c_diag2, c_diag3 = st.columns(3)
-    with c_diag1:
-        st.info(f"**Opening Leverage:** {entry_lev_total:.2f}x EBITDA ({senior_x:.2f}x Senior / {sub_x:.2f}x Sub)")
-    with c_diag2:
-        if yr1_cov >= 2.0:
-            st.success(f"**Year 1 Interest Coverage:** {yr1_cov:.2f}x (Healthy > 2.0x covenant)")
-        else:
-            st.error(f"**Year 1 Interest Coverage:** {yr1_cov:.2f}x (Tight < 2.0x covenant)")
-    with c_diag3:
-        st.info(f"**Exit Net Leverage:** {exit_net_lev:.2f}x EBITDA (De-leveraged by {entry_lev_total - exit_net_lev:+.2f}x)")
+    d1, d2, d3 = st.columns(3)
+    d1.metric("Opening leverage", f"{entry_lev_total:.2f}x", f"{senior_x:.2f}x senior · {sub_x:.2f}x sub", delta_color="off")
+    d2.metric("Year-1 interest cover", f"{yr1_cov:.2f}x", "Healthy (>2.0x)" if yr1_cov >= 2 else "Tight (<2.0x)", delta_color="normal" if yr1_cov >= 2 else "inverse")
+    d3.metric("Exit net leverage", f"{exit_net_lev:.2f}x", f"{exit_net_lev - entry_lev_total:+.2f}x vs entry", delta_color="inverse")
 
-# === TAB 2: LIVE COUNTRY MARKET BOARD ===
+# === MARKET BOARD ===
 with tab_board:
-    st.subheader(f"Live Market Screener · {active_country} ({country_cfg['exchange']})")
-    st.caption("Click any row in the table below or use the quick-load selector to immediately run an LBO on that company.")
-
+    st.subheader(f"Live screener · {active_country} ({country_cfg['exchange']})")
     df_board = load_country_board(active_country)
 
-    def color_pct(val):
-        if pd.isna(val) or val == 0:
-            return "color: #9CA3AF;"
-        return "color: #10B981; font-weight: 700;" if val > 0 else "color: #F43F5E; font-weight: 700;"
+    bc1, bc2 = st.columns([1, 2])
+    with bc1:
+        sort_by = st.selectbox("Sort by", ["Default", "Top gainers (1D)", "Top losers (1D)", "Best 5-day", "Price: high → low"])
+    sorted_board = df_board.copy()
+    if sort_by == "Top gainers (1D)":
+        sorted_board = sorted_board.sort_values("1D %", ascending=False)
+    elif sort_by == "Top losers (1D)":
+        sorted_board = sorted_board.sort_values("1D %", ascending=True)
+    elif sort_by == "Best 5-day":
+        sorted_board = sorted_board.sort_values("5D %", ascending=False)
+    elif sort_by == "Price: high → low":
+        sorted_board = sorted_board.sort_values("Live Price", ascending=False)
 
-    st.dataframe(
-        df_board.style.format({
-            "Live Price": f"{curr_sym}{{:,.2f}}",
-            "1D %": "{:+.2f}%",
-            "5D %": "{:+.2f}%",
-        }).map(color_pct, subset=["1D %", "5D %"]),
-        use_container_width=True,
-        hide_index=True,
-    )
+    rows_list = sorted_board.to_dict("records")
+    for i in range(0, len(rows_list), 3):
+        cols = st.columns(3, gap="medium")
+        for col, row in zip(cols, rows_list[i : i + 3]):
+            with col:
+                is_active = row["Ticker"] == st.session_state.selected_ticker and not st.session_state.custom_ticker
+                price_txt = f"{curr_sym}{row['Live Price']:,.2f}" if row["Live Price"] > 0 else "—"
+                html(
+                    f"""
+                    <div class="scard {'active' if is_active else ''}">
+                      <div class="top"><div class="av" style="background:{avatar_bg(row['Ticker'])}">{initials(row['Company'])}</div>
+                        <div><div class="nm">{row['Company']}</div><div class="sc">{row['Ticker']} · {row['Sector']}</div></div></div>
+                      <div class="px"><div class="p">{price_txt}</div>
+                        <div style="text-align:right">{pill(row['1D %'])}<div class="sc" style="margin-top:3px">5D <span class="{'up' if row['5D %'] >= 0 else 'down'}">{row['5D %']:+.2f}%</span></div></div></div>
+                    </div>
+                    """
+                )
+                st.button(
+                    "✓ Active in LBO" if is_active else "Run LBO →",
+                    key=f"run_{row['Ticker']}",
+                    on_click=select_target,
+                    args=(row["Ticker"],),
+                    **_STRETCH,
+                    disabled=is_active,
+                )
 
-    b_col1, b_col2 = st.columns([2, 1])
-    with b_col1:
-        quick_pick = st.selectbox(
-            "Switch active LBO target from board",
-            df_board["Ticker"].tolist(),
-            index=df_board["Ticker"].tolist().index(active_ticker) if active_ticker in df_board["Ticker"].tolist() else 0,
-            format_func=lambda t: f"{df_board.loc[df_board['Ticker']==t, 'Company'].values[0]} ({t})",
+    st.write("")
+    st.subheader("1-day movers")
+    mv = df_board.sort_values("1D %")
+    fig_mv = go.Figure(
+        go.Bar(
+            x=mv["1D %"], y=mv["Company"], orientation="h",
+            marker_color=[GREEN if v >= 0 else RED for v in mv["1D %"]],
+            text=[f"{v:+.2f}%" for v in mv["1D %"]], textposition="outside",
+            hovertemplate="%{y}<br><b>%{x:+.2f}%</b><extra></extra>",
         )
-    with b_col2:
-        st.markdown("<br>", unsafe_allow_html=True)
-        if st.button("Load Selected Target into LBO", use_container_width=True):
-            st.session_state.selected_ticker = quick_pick
-            st.rerun()
+    )
+    fig_mv.update_layout(xaxis_title="1D change (%)")
+    style_fig(fig_mv, max(280, 34 * len(mv) + 80), legend_top=False)
+    st.plotly_chart(fig_mv, **_STRETCH)
 
-# === TAB 3: OPERATING MODEL & DEBT ===
+# === OPERATING MODEL & DEBT ===
 with tab_op:
-    st.subheader(f"Projected Income Statement, Cash Flow & Debt Schedule ({curr_sym}M)")
-    disp_cols = [
-        "Year", "Revenue", "EBITDA", "EBIT", "Interest",
-        "Taxes", "Net Income", "CapEx", "Δ NWC", "Levered FCF",
-        "Senior Close", "Sub Close", "Cash", "Net Debt", "Net Lev (x)"
-    ]
+    st.subheader(f"Income statement, cash flow & debt schedule ({curr_sym}M)")
+    disp_cols = ["Year", "Revenue", "EBITDA", "EBIT", "Interest", "Taxes", "Net Income", "CapEx", "Δ NWC",
+                 "Levered FCF", "Senior Close", "Sub Close", "Cash", "Net Debt", "Net Lev (x)"]
     fmt_dict = {col: "{:,.1f}" for col in disp_cols if col not in ["Year", "Net Lev (x)"]}
     fmt_dict["Net Lev (x)"] = "{:.2f}x"
 
-    st.dataframe(df_model[disp_cols].style.format(fmt_dict), use_container_width=True, hide_index=True)
+    def color_sign(v):
+        if isinstance(v, (int, float, np.floating)) and not pd.isna(v) and v != 0:
+            return f"color:{GREEN};font-weight:600" if v > 0 else f"color:{RED};font-weight:600"
+        return ""
 
-    st.markdown("<br>", unsafe_allow_html=True)
+    st.dataframe(
+        df_model[disp_cols].style.format(fmt_dict).map(color_sign, subset=["Levered FCF"]),
+        hide_index=True, **_STRETCH,
+    )
+    st.write("")
     ch1, ch2 = st.columns(2, gap="large")
-
     with ch1:
-        st.subheader("De-Leveraging Trajectory")
+        st.subheader("De-leveraging path")
         fig_debt = go.Figure()
-        fig_debt.add_trace(go.Bar(x=df_model["Year"], y=df_model["Senior Close"], name="Senior Term Loan", marker_color="#7E22CE"))
-        fig_debt.add_trace(go.Bar(x=df_model["Year"], y=df_model["Sub Close"], name="Subordinated Notes", marker_color="#C084FC"))
-        fig_debt.add_trace(go.Scatter(
-            x=df_model["Year"], y=df_model["Net Lev (x)"], name="Net Debt / EBITDA (x)",
-            yaxis="y2", mode="lines+markers", line=dict(color="#38BDF8", width=3), marker=dict(size=8),
-        ))
-        fig_debt.update_layout(
-            barmode="stack", paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(17,13,30,0.65)",
-            font=dict(color="#E9D5FF"), height=360, margin=dict(l=15, r=15, t=25, b=15),
-            legend=dict(orientation="h", y=1.12),
-            yaxis=dict(title=f"Debt ({curr_sym}M)", gridcolor="rgba(168,85,247,0.14)"),
-            yaxis2=dict(title="Leverage (x)", overlaying="y", side="right", showgrid=False),
-        )
-        st.plotly_chart(fig_debt, use_container_width=True)
-
+        fig_debt.add_trace(go.Bar(x=df_model["Year"], y=df_model["Senior Close"], name="Senior loan", marker_color=BLUE))
+        fig_debt.add_trace(go.Bar(x=df_model["Year"], y=df_model["Sub Close"], name="Subordinated notes", marker_color="#9AA5FF"))
+        fig_debt.add_trace(go.Scatter(x=df_model["Year"], y=df_model["Net Lev (x)"], name="Net debt / EBITDA", yaxis="y2",
+                                      mode="lines+markers", line=dict(color=GREEN, width=3), marker=dict(size=8)))
+        fig_debt.update_layout(barmode="stack", yaxis=dict(title=f"Debt ({curr_sym}M)"),
+                               yaxis2=dict(title="Leverage (x)", overlaying="y", side="right", showgrid=False))
+        style_fig(fig_debt, 360)
+        st.plotly_chart(fig_debt, **_STRETCH)
     with ch2:
-        st.subheader("Revenue, EBITDA & Levered FCF")
+        st.subheader("Revenue, EBITDA & levered FCF")
         fig_op = go.Figure()
-        fig_op.add_trace(go.Bar(
-            x=df_model["Year"], y=df_model["Revenue"], name="Revenue",
-            marker_color="rgba(139, 92, 246, 0.35)", marker_line=dict(color="#8B5CF6", width=1.5),
-        ))
-        fig_op.add_trace(go.Scatter(x=df_model["Year"], y=df_model["EBITDA"], name="EBITDA", mode="lines+markers", line=dict(color="#C084FC", width=3)))
-        fig_op.add_trace(go.Scatter(x=df_model["Year"], y=df_model["Levered FCF"], name="Levered FCF", mode="lines+markers", line=dict(color="#34D399", width=3)))
-        fig_op.update_layout(
-            paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(17,13,30,0.65)",
-            font=dict(color="#E9D5FF"), height=360, margin=dict(l=15, r=15, t=25, b=15),
-            legend=dict(orientation="h", y=1.12),
-            yaxis=dict(title=f"{curr_sym} Millions", gridcolor="rgba(168,85,247,0.14)"),
-        )
-        st.plotly_chart(fig_op, use_container_width=True)
+        fig_op.add_trace(go.Bar(x=df_model["Year"], y=df_model["Revenue"], name="Revenue", marker_color=BLUE_L, marker_line=dict(color=BLUE, width=1.2)))
+        fig_op.add_trace(go.Scatter(x=df_model["Year"], y=df_model["EBITDA"], name="EBITDA", mode="lines+markers", line=dict(color=BLUE, width=3)))
+        fig_op.add_trace(go.Scatter(x=df_model["Year"], y=df_model["Levered FCF"], name="Levered FCF", mode="lines+markers", line=dict(color=GREEN, width=3)))
+        fig_op.update_layout(yaxis=dict(title=f"{curr_sym} millions"))
+        style_fig(fig_op, 360)
+        st.plotly_chart(fig_op, **_STRETCH)
 
-# === TAB 4: SENSITIVITIES ===
+# === SENSITIVITIES ===
 with tab_sens:
-    st.subheader("Sponsor IRR Sensitivity Matrices")
-    st.caption("Emerald & royal-purple cells exceed your hurdle IRR; crimson cells fall below target.")
-
-    def color_irr_matrix(val):
-        if pd.isna(val):
-            return ""
-        if val >= target_hurdle_irr + 5:
-            return "background-color: rgba(16, 185, 129, 0.32); color: #A7F3D0; font-weight: 700;"
-        elif val >= target_hurdle_irr:
-            return "background-color: rgba(168, 85, 247, 0.35); color: #F3E8FF; font-weight: 700;"
-        elif val >= target_hurdle_irr - 5:
-            return "background-color: rgba(139, 92, 246, 0.15); color: #DDD6FE;"
-        else:
-            return "background-color: rgba(244, 63, 94, 0.25); color: #FECDD3;"
-
-    s_col1, s_col2 = st.columns(2, gap="large")
+    st.subheader("IRR sensitivity heatmaps")
+    st.caption(f"Green cells beat your {target_hurdle_irr:.0f}% hurdle, red cells miss it. Hover for exact IRR.")
     entry_grid = [round(entry_mult + d, 1) for d in [-2.0, -1.0, 0.0, 1.0, 2.0] if entry_mult + d > 1.5]
     exit_grid = [round(eff_exit_mult + d, 1) for d in [-2.0, -1.0, 0.0, 1.0, 2.0] if eff_exit_mult + d > 1.5]
-
-    with s_col1:
-        st.markdown("**1. Entry EV/EBITDA (Rows) vs. Exit EV/EBITDA (Columns)**")
+    s1, s2 = st.columns(2, gap="large")
+    with s1:
+        st.markdown("**Entry multiple (rows) × exit multiple (columns)**")
         mat1 = {f"Exit {xm:.1f}x": [compute_lbo(em, xm, hold_years, senior_x, sub_x, eff_growth, eff_margin)["irr"] for em in entry_grid] for xm in exit_grid}
         df_mat1 = pd.DataFrame(mat1, index=[f"Entry {em:.1f}x" for em in entry_grid])
-        st.dataframe(df_mat1.style.format("{:.1f}%").map(color_irr_matrix), use_container_width=True)
-
-    with s_col2:
-        st.markdown("**2. Senior Leverage (Rows) vs. Exit EV/EBITDA (Columns)**")
-        lev_grid = sorted(list(set([round(max(senior_x + d, 0.0), 2) for d in [-1.5, -0.75, 0.0, 0.75, 1.5]])))
+        st.plotly_chart(heat(df_mat1), **_STRETCH)
+    with s2:
+        st.markdown("**Senior leverage (rows) × exit multiple (columns)**")
+        lev_grid = sorted(set(round(max(senior_x + d, 0.0), 2) for d in [-1.5, -0.75, 0.0, 0.75, 1.5]))
         mat2 = {f"Exit {xm:.1f}x": [compute_lbo(entry_mult, xm, hold_years, lv, sub_x, eff_growth, eff_margin)["irr"] for lv in lev_grid] for xm in exit_grid}
         df_mat2 = pd.DataFrame(mat2, index=[f"Senior {lv:.2f}x" for lv in lev_grid])
-        st.dataframe(df_mat2.style.format("{:.1f}%").map(color_irr_matrix), use_container_width=True)
+        st.plotly_chart(heat(df_mat2), **_STRETCH)
 
-    st.markdown("<br>**3. Annual Revenue Growth (Rows) vs. Target EBITDA Margin (Columns)**", unsafe_allow_html=True)
-    g_grid = [round((eff_growth * 100) + d, 1) for d in [-4.0, -2.0, 0.0, 2.0, 4.0]]
-    m_grid = [round(max((eff_margin * 100) + d, 2.0), 1) for d in [-4.0, -2.0, 0.0, 2.0, 4.0]]
+    st.markdown("**Revenue growth (rows) × EBITDA margin (columns)**")
+    g_grid = [round(eff_growth * 100 + d, 1) for d in [-4.0, -2.0, 0.0, 2.0, 4.0]]
+    m_grid = [round(max(eff_margin * 100 + d, 2.0), 1) for d in [-4.0, -2.0, 0.0, 2.0, 4.0]]
     mat3 = {f"Margin {mg:.1f}%": [compute_lbo(entry_mult, eff_exit_mult, hold_years, senior_x, sub_x, gr / 100.0, mg / 100.0)["irr"] for gr in g_grid] for mg in m_grid}
     df_mat3 = pd.DataFrame(mat3, index=[f"Growth {gr:+.1f}%" for gr in g_grid])
-    st.dataframe(df_mat3.style.format("{:.1f}%").map(color_irr_matrix), use_container_width=True)
+    st.plotly_chart(heat(df_mat3), **_STRETCH)
 
-# === TAB 5: SCENARIOS ===
+    st.markdown("**IRR vs. entry price** — how much headroom do you have?")
+    ent_range = np.arange(max(3.0, entry_mult - 5), entry_mult + 5.01, 0.5)
+    irr_curve = [compute_lbo(float(e), eff_exit_mult, hold_years, senior_x, sub_x, eff_growth, eff_margin)["irr"] for e in ent_range]
+    fig_curve = go.Figure()
+    fig_curve.add_trace(go.Scatter(x=ent_range, y=irr_curve, mode="lines+markers", line=dict(color=BLUE, width=3), name="IRR",
+                                   fill="tozeroy", fillcolor="rgba(83,103,255,.08)", hovertemplate="Entry %{x:.1f}x<br><b>IRR %{y:.1f}%</b><extra></extra>"))
+    fig_curve.add_hline(y=target_hurdle_irr, line=dict(color=RED, dash="dash"), annotation_text=f"Hurdle {target_hurdle_irr:.0f}%")
+    fig_curve.add_vline(x=entry_mult, line=dict(color=GREEN, dash="dot"), annotation_text="Current")
+    fig_curve.update_layout(xaxis_title="Entry EV/EBITDA (x)", yaxis_title="IRR (%)")
+    style_fig(fig_curve, 330, legend_top=False)
+    st.plotly_chart(fig_curve, **_STRETCH)
+
+# === SCENARIOS ===
 with tab_scen:
-    st.subheader("Downside vs. Base vs. Upside Case Comparison")
-    scen_specs = [("Downside Case", -2.5, -1.5, -1.0), ("Base Case", 0.0, 0.0, 0.0), ("Upside Case", 2.5, 1.5, 1.0)]
+    st.subheader("Downside vs base vs upside")
+    scen_specs = [("Downside", -2.5, -1.5, -1.0), ("Base", 0.0, 0.0, 0.0), ("Upside", 2.5, 1.5, 1.0)]
     scen_table = []
     for label, gd, md, xd in scen_specs:
         g_s = (rev_growth + gd) / 100.0
@@ -1427,94 +1656,200 @@ with tab_scen:
         x_s = max(exit_mult + xd, 2.0)
         out = compute_lbo(entry_mult, x_s, hold_years, senior_x, sub_x, g_s, m_s)
         scen_table.append({
-            "Scenario": label,
-            "Rev Growth": f"{g_s*100:.1f}%",
-            "EBITDA Margin": f"{m_s*100:.1f}%",
-            "Exit Multiple": f"{x_s:.1f}x",
-            f"Exit EBITDA ({curr_sym}M)": out["exit_ebitda"],
-            f"Exit EV ({curr_sym}M)": out["exit_ev"],
-            f"Exit Equity ({curr_sym}M)": out["exit_equity"],
-            "MOIC": out["moic"],
-            "IRR (%)": out["irr"],
+            "Scenario": label, "Rev growth": f"{g_s*100:.1f}%", "EBITDA margin": f"{m_s*100:.1f}%", "Exit multiple": f"{x_s:.1f}x",
+            f"Exit EBITDA ({curr_sym}M)": out["exit_ebitda"], f"Exit EV ({curr_sym}M)": out["exit_ev"],
+            f"Exit equity ({curr_sym}M)": out["exit_equity"], "MOIC": out["moic"], "IRR (%)": out["irr"],
         })
     df_scen = pd.DataFrame(scen_table)
     st.dataframe(
         df_scen.style.format({
-            f"Exit EBITDA ({curr_sym}M)": "{:,.1f}",
-            f"Exit EV ({curr_sym}M)": "{:,.1f}",
-            f"Exit Equity ({curr_sym}M)": "{:,.1f}",
-            "MOIC": "{:.2f}x",
-            "IRR (%)": "{:.1f}%",
+            f"Exit EBITDA ({curr_sym}M)": "{:,.1f}", f"Exit EV ({curr_sym}M)": "{:,.1f}", f"Exit equity ({curr_sym}M)": "{:,.1f}",
+            "MOIC": "{:.2f}x", "IRR (%)": "{:.1f}%",
         }),
-        use_container_width=True,
-        hide_index=True,
+        hide_index=True, **_STRETCH,
     )
 
-    fig_sc = go.Figure(go.Bar(
-        x=df_scen["Scenario"], y=df_scen["IRR (%)"],
-        marker_color=["#F43F5E", "#9333EA", "#10B981"],
-        text=[f"{v:.1f}%" for v in df_scen["IRR (%)"]], textposition="outside",
-    ))
-    fig_sc.update_layout(
-        paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(17,13,30,0.65)",
-        font=dict(color="#E9D5FF"), height=340,
-        yaxis=dict(title="IRR (%)", gridcolor="rgba(168,85,247,0.14)", range=[0, max(df_scen["IRR (%)"].max() * 1.25, 25)]),
-    )
-    st.plotly_chart(fig_sc, use_container_width=True)
-
-# === TAB 6: COMPANY & CHART ===
-with tab_comp:
-    st.subheader(f"Live Market Intelligence · {target_name}")
-    if live_payload["has_live_price"]:
-        k1, k2, k3, k4 = st.columns(4)
-        k1.metric("Live Share Price", f"{curr_sym}{live_payload['price']:,.2f}", f"{live_payload['day_chg_pct']:+.2f}% today")
-        k2.metric("Market Cap", f"{curr_sym}{live_payload['mkt_cap_m']:,.0f}M")
-        k3.metric("Live Enterprise Value", f"{curr_sym}{live_payload['live_ev_m']:,.0f}M")
-        k4.metric("Public EV / EBITDA", f"{live_payload['trading_ev_ebitda']:.1f}x" if live_payload["trading_ev_ebitda"] else "N/A")
-
-        st.markdown(f"**Market:** {active_country} ({live_payload['exchange']}) &nbsp;|&nbsp; **Sector:** {live_payload['sector']}")
-        st.write(live_payload["summary"])
-
-        if not live_payload["hist"].empty:
-            hist_df = live_payload["hist"].reset_index()
-            fig_px = go.Figure(go.Scatter(
-                x=hist_df["Date"], y=hist_df["Close"],
-                fill="tozeroy", fillcolor="rgba(147, 51, 234, 0.22)",
-                line=dict(color="#A855F7", width=2.5), name="Close Price",
-            ))
-            fig_px.update_layout(
-                title=f"{live_payload['symbol']} · 1-Year Live Price Action ({curr_code})",
-                paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(17,13,30,0.65)",
-                font=dict(color="#E9D5FF"), height=350,
-                yaxis=dict(title=f"Price ({curr_sym})", gridcolor="rgba(168,85,247,0.14)"),
+    sc1, sc2 = st.columns(2, gap="large")
+    with sc1:
+        st.markdown("**IRR by scenario**")
+        fig_sc = go.Figure(
+            go.Bar(
+                x=df_scen["Scenario"], y=df_scen["IRR (%)"],
+                marker_color=[RED, BLUE, GREEN],
+                text=[f"{v:.1f}%" for v in df_scen["IRR (%)"]], textposition="outside",
+                hovertemplate="%{x}<br><b>IRR %{y:.1f}%</b><extra></extra>",
             )
-            st.plotly_chart(fig_px, use_container_width=True)
+        )
+        fig_sc.add_hline(y=target_hurdle_irr, line=dict(color=INK, dash="dash"), annotation_text="Hurdle")
+        fig_sc.update_layout(yaxis=dict(title="IRR (%)", range=[min(0, df_scen["IRR (%)"].min() * 1.2), max(df_scen["IRR (%)"].max() * 1.25, target_hurdle_irr * 1.3)]))
+        style_fig(fig_sc, 340, legend_top=False)
+        st.plotly_chart(fig_sc, **_STRETCH)
+    with sc2:
+        st.markdown("**Returns by exit year** (sell earlier or later?)")
+        yrs = list(range(3, 8))
+        by_year = [compute_lbo(entry_mult, eff_exit_mult, y, senior_x, sub_x, eff_growth, eff_margin) for y in yrs]
+        fig_yr = make_subplots(specs=[[{"secondary_y": True}]])
+        fig_yr.add_trace(go.Bar(x=[f"Year {y}" for y in yrs], y=[r["moic"] for r in by_year], name="MOIC (x)",
+                                marker_color=["#BFC5FF" if y != hold_years else BLUE for y in yrs],
+                                hovertemplate="%{x}<br>MOIC %{y:.2f}x<extra></extra>"), secondary_y=False)
+        fig_yr.add_trace(go.Scatter(x=[f"Year {y}" for y in yrs], y=[r["irr"] for r in by_year], name="IRR (%)", mode="lines+markers",
+                                    line=dict(color=GREEN, width=3), hovertemplate="%{x}<br>IRR %{y:.1f}%<extra></extra>"), secondary_y=True)
+        fig_yr.update_yaxes(title_text="MOIC (x)", secondary_y=False)
+        fig_yr.update_yaxes(title_text="IRR (%)", secondary_y=True, showgrid=False)
+        style_fig(fig_yr, 340)
+        st.plotly_chart(fig_yr, **_STRETCH)
 
-# === TAB 7: EXPORT ===
+# === MONTE CARLO ===
+with tab_mc:
+    st.subheader("Monte Carlo risk simulation")
+    st.caption("Stress-test the deal: growth, margin and exit multiple are drawn from normal distributions around your current assumptions.")
+    mc1, mc2, mc3, mc4 = st.columns(4)
+    n_sims = mc1.slider("Simulations", 100, 1500, 500, 100)
+    g_sd = mc2.slider("Growth volatility (± pts)", 0.5, 8.0, 2.5, 0.5)
+    m_sd = mc3.slider("Margin volatility (± pts)", 0.5, 6.0, 1.5, 0.5)
+    x_sd = mc4.slider("Exit multiple volatility (± x)", 0.25, 3.0, 1.0, 0.25)
+
+    mc_sig = (active_ticker, round(entry_mult, 2), round(eff_exit_mult, 2), hold_years, senior_x, sub_x,
+              round(eff_growth, 4), round(eff_margin, 4), n_sims, g_sd, m_sd, x_sd, ltm_ebitda, ltm_rev)
+
+    if st.button("▶ Run simulation", type="primary"):
+        rng = np.random.default_rng(42)
+        gs = rng.normal(eff_growth, g_sd / 100.0, n_sims)
+        ms = np.clip(rng.normal(eff_margin, m_sd / 100.0, n_sims), 0.01, None)
+        xs = np.clip(rng.normal(eff_exit_mult, x_sd, n_sims), 2.0, None)
+        prog = st.progress(0, text="Running simulations...")
+        recs = []
+        for i in range(n_sims):
+            o = compute_lbo(entry_mult, float(xs[i]), hold_years, senior_x, sub_x, float(gs[i]), float(ms[i]))
+            recs.append((o["irr"], o["moic"], gs[i] * 100, ms[i] * 100, xs[i]))
+            if i % 50 == 0:
+                prog.progress(i / n_sims, text=f"Running simulations... {i}/{n_sims}")
+        prog.empty()
+        st.session_state["mc_df"] = pd.DataFrame(recs, columns=["IRR", "MOIC", "Growth", "Margin", "Exit"])
+        st.session_state["mc_sig"] = mc_sig
+        st.toast("Simulation complete", icon="🎲")
+
+    if "mc_df" in st.session_state:
+        if st.session_state.get("mc_sig") != mc_sig:
+            st.warning("Inputs have changed since this run. Press **Run simulation** to refresh.")
+        mdf = st.session_state["mc_df"]
+        p_hurdle = (mdf["IRR"] >= target_hurdle_irr).mean() * 100
+        p_loss = (mdf["MOIC"] < 1.0).mean() * 100
+        q5, q50, q95 = mdf["IRR"].quantile([0.05, 0.5, 0.95])
+        k1, k2, k3, k4 = st.columns(4)
+        k1.metric("Chance of beating hurdle", f"{p_hurdle:.0f}%", f"hurdle {target_hurdle_irr:.0f}%", delta_color="off")
+        k2.metric("Median IRR", f"{q50:.1f}%", f"{q50 - target_hurdle_irr:+.1f} pts vs hurdle")
+        k3.metric("5th – 95th percentile", f"{q5:.0f}% → {q95:.0f}%", delta_color="off", delta="range of outcomes")
+        k4.metric("Chance of losing money", f"{p_loss:.1f}%", "MOIC below 1.0x", delta_color="inverse" if p_loss > 0 else "off")
+
+        h1, h2 = st.columns(2, gap="large")
+        with h1:
+            fig_h = go.Figure(go.Histogram(x=mdf["IRR"], nbinsx=40, marker=dict(color=BLUE, line=dict(color="#FFFFFF", width=1)),
+                                           hovertemplate="IRR %{x:.1f}%<br>%{y} runs<extra></extra>"))
+            fig_h.add_vline(x=target_hurdle_irr, line=dict(color=RED, dash="dash"), annotation_text="Hurdle")
+            fig_h.add_vline(x=q50, line=dict(color=GREEN, width=2), annotation_text="Median", annotation_position="top left")
+            fig_h.update_layout(xaxis_title="IRR (%)", yaxis_title="Runs", bargap=0.03)
+            style_fig(fig_h, 360, legend_top=False)
+            st.plotly_chart(fig_h, **_STRETCH)
+        with h2:
+            fig_s = go.Figure(go.Scatter(
+                x=mdf["Exit"], y=mdf["IRR"], mode="markers",
+                marker=dict(size=6, opacity=0.6, color=[GREEN if v >= target_hurdle_irr else RED for v in mdf["IRR"]]),
+                hovertemplate="Exit %{x:.1f}x<br>IRR %{y:.1f}%<extra></extra>",
+            ))
+            fig_s.add_hline(y=target_hurdle_irr, line=dict(color=INK, dash="dash"))
+            fig_s.update_layout(xaxis_title="Exit multiple (x)", yaxis_title="IRR (%)")
+            style_fig(fig_s, 360, legend_top=False)
+            st.plotly_chart(fig_s, **_STRETCH)
+    else:
+        st.info("Set the volatility sliders and press **Run simulation** to see the distribution of returns.")
+
+# === COMPANY & CHART ===
+with tab_comp:
+    st.subheader(f"Market intelligence · {target_name}")
+    if lp["has_live_price"]:
+        k1, k2, k3, k4 = st.columns(4)
+        k1.metric("Share price", f"{curr_sym}{lp['price']:,.2f}", f"{lp['day_chg_pct']:+.2f}% today")
+        k2.metric("Market cap", f"{curr_sym}{lp['mkt_cap_m']:,.0f}M")
+        k3.metric("Enterprise value", f"{curr_sym}{lp['live_ev_m']:,.0f}M")
+        k4.metric("Public EV / EBITDA", f"{lp['trading_ev_ebitda']:.1f}x" if lp["trading_ev_ebitda"] else "N/A")
+
+        cc1, cc2, cc3, cc4 = st.columns([2.2, 1.2, 1, 1])
+        period_label = cc1.radio("Range", ["1M", "3M", "6M", "1Y", "5Y"], index=3, horizontal=True)
+        chart_type = cc2.radio("Chart", ["Line", "Candles"], horizontal=True)
+        show_ma = cc3.toggle("Moving avgs", value=True)
+        show_vol = cc4.toggle("Volume", value=True)
+        period_map = {"1M": "1mo", "3M": "3mo", "6M": "6mo", "1Y": "1y", "5Y": "5y"}
+        hdf = load_history(lp["symbol"], period_map[period_label], curr_code)
+
+        if not hdf.empty:
+            first_c, last_c = float(hdf["Close"].iloc[0]), float(hdf["Close"].iloc[-1])
+            up_col = GREEN if last_c >= first_c else RED
+            fig_px = make_subplots(rows=2, cols=1, shared_xaxes=True, row_heights=[0.76, 0.24], vertical_spacing=0.03)
+            if chart_type == "Candles":
+                fig_px.add_trace(go.Candlestick(x=hdf.index, open=hdf["Open"], high=hdf["High"], low=hdf["Low"], close=hdf["Close"],
+                                                increasing_line_color=GREEN, decreasing_line_color=RED, name="Price"), row=1, col=1)
+            else:
+                fig_px.add_trace(go.Scatter(x=hdf.index, y=hdf["Close"], name="Close", line=dict(color=up_col, width=2.4),
+                                            fill="tozeroy", fillcolor="rgba(0,179,134,.08)" if up_col == GREEN else "rgba(235,91,60,.08)"), row=1, col=1)
+                fig_px.update_yaxes(range=[hdf["Close"].min() * 0.97, hdf["Close"].max() * 1.02], row=1, col=1)
+            if show_ma:
+                if len(hdf) >= 20:
+                    fig_px.add_trace(go.Scatter(x=hdf.index, y=hdf["Close"].rolling(20).mean(), name="SMA 20", line=dict(color=AMBER, width=1.4)), row=1, col=1)
+                if len(hdf) >= 50:
+                    fig_px.add_trace(go.Scatter(x=hdf.index, y=hdf["Close"].rolling(50).mean(), name="SMA 50", line=dict(color=BLUE, width=1.4)), row=1, col=1)
+            if show_vol and "Volume" in hdf:
+                vcols = [GREEN if c >= o else RED for c, o in zip(hdf["Close"], hdf["Open"])]
+                fig_px.add_trace(go.Bar(x=hdf.index, y=hdf["Volume"], marker_color=vcols, opacity=0.55, name="Volume"), row=2, col=1)
+            fig_px.update_layout(xaxis_rangeslider_visible=False, title=dict(text=f"{lp['symbol']} · {period_label} · {last_c / first_c * 100 - 100:+.2f}%", font=dict(size=14)))
+            style_fig(fig_px, 500)
+            st.plotly_chart(fig_px, **_STRETCH)
+        else:
+            st.info("Price history is unavailable right now.")
+
+        st.markdown(f"**Market:** {active_country} ({lp['exchange']})  ·  **Sector:** {lp['sector']}  ·  **Industry:** {lp['industry']}")
+        with st.expander("Business description"):
+            st.write(lp["summary"])
+    else:
+        st.info("No live quote for this ticker. Using baseline financials — switch to a curated company or check the ticker symbol.")
+
+# === EXPORT ===
 with tab_exp:
-    st.subheader("Export Model & Investment Committee (IC) Memo")
+    st.subheader("Export model & IC memo")
     memo_text = f"""# INVESTMENT COMMITTEE DEAL SUMMARY: {target_name.upper()} ({active_ticker})
-- **Market:** {active_country} ({country_cfg['exchange']}) | **Currency:** {curr_code} | **Scenario:** {scenario_choice} | **Hold:** {hold_years} Years
-- **Entry Valuation:** {curr_sym}{res['purchase_ev']:,.1f}M ({entry_mult:.1f}x LTM EBITDA of {curr_sym}{ltm_ebitda:,.1f}M)
-- **Exit Valuation:** {curr_sym}{res['exit_ev']:,.1f}M ({eff_exit_mult:.1f}x Year {hold_years} EBITDA of {curr_sym}{res['exit_ebitda']:,.1f}M)
+- **Market:** {active_country} ({country_cfg['exchange']}) | **Currency:** {curr_code} | **Scenario:** {scenario_choice} | **Hold:** {hold_years} years
+- **Entry valuation:** {curr_sym}{res['purchase_ev']:,.1f}M ({entry_mult:.1f}x LTM EBITDA of {curr_sym}{ltm_ebitda:,.1f}M)
+- **Exit valuation:** {curr_sym}{res['exit_ev']:,.1f}M ({eff_exit_mult:.1f}x year-{hold_years} EBITDA of {curr_sym}{res['exit_ebitda']:,.1f}M)
 
-## CAPITALIZATION & RETURNS
-- **Sponsor Equity Check:** {curr_sym}{res['sponsor_equity']:,.1f}M ({(res['sponsor_equity']/res['total_sources'])*100:.1f}% of Sources)
-- **Total Acquisition Debt:** {curr_sym}{res['total_new_debt']:,.1f}M ({senior_x + sub_x:.2f}x EBITDA @ {senior_rate:.2f}% Sr / {sub_rate:.2f}% Sub)
-- **Exit Equity Proceeds:** {curr_sym}{res['exit_equity']:,.1f}M
-- **Projected Returns:** **{res['irr']:.1f}% IRR** | **{res['moic']:.2f}x MOIC**
+## CAPITALISATION & RETURNS
+- **Sponsor equity cheque:** {curr_sym}{res['sponsor_equity']:,.1f}M ({(res['sponsor_equity']/res['total_sources'])*100:.1f}% of sources)
+- **Acquisition debt:** {curr_sym}{res['total_new_debt']:,.1f}M ({senior_x + sub_x:.2f}x EBITDA @ {senior_rate:.2f}% senior / {sub_rate:.2f}% sub)
+- **Exit equity proceeds:** {curr_sym}{res['exit_equity']:,.1f}M
+- **Projected returns:** **{res['irr']:.1f}% IRR** | **{res['moic']:.2f}x MOIC** (hurdle {target_hurdle_irr:.0f}%)
 
 ## VALUE CREATION BRIDGE
-- EBITDA Growth Contribution: {curr_sym}{res['attr_ebitda']:+,.1f}M
-- Multiple Expansion Contribution: {curr_sym}{res['attr_multiple']:+,.1f}M
-- Debt Paydown & Cash Generation: {curr_sym}{res['attr_debt_cash']:+,.1f}M
-- Transaction & Financing Fees Drag: {curr_sym}{res['attr_fees']:+,.1f}M
+- EBITDA growth: {curr_sym}{res['attr_ebitda']:+,.1f}M
+- Multiple expansion: {curr_sym}{res['attr_multiple']:+,.1f}M
+- Debt paydown & cash generation: {curr_sym}{res['attr_debt_cash']:+,.1f}M
+- Transaction & financing fees: {curr_sym}{res['attr_fees']:+,.1f}M
 """
-    st.text_area("Generated IC Deal Memo", value=memo_text, height=290)
-    e1, e2, e3 = st.columns(3)
+    st.text_area("Generated IC deal memo", value=memo_text, height=300)
+    e1, e2, e3, e4 = st.columns(4)
     with e1:
-        st.download_button("Download Operating & Debt CSV", data=df_model.to_csv(index=False).encode("utf-8"), file_name=f"{active_ticker}_lbo_schedule.csv", mime="text/csv")
+        xlsx_bytes = build_xlsx()
+        if xlsx_bytes:
+            st.download_button("⬇ Excel model (.xlsx)", data=xlsx_bytes, file_name=f"{active_ticker}_lbo_model.xlsx",
+                               mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", **_STRETCH)
+        else:
+            st.caption("Add `openpyxl` to requirements.txt to enable Excel export.")
     with e2:
-        st.download_button("Download Sensitivity Matrix CSV", data=df_mat1.to_csv().encode("utf-8"), file_name=f"{active_ticker}_irr_sensitivity.csv", mime="text/csv")
+        st.download_button("⬇ Schedule (.csv)", data=df_model.to_csv(index=False).encode("utf-8"),
+                           file_name=f"{active_ticker}_lbo_schedule.csv", mime="text/csv", **_STRETCH)
     with e3:
-        st.download_button("Download IC Deal Memo (.md)", data=memo_text.encode("utf-8"), file_name=f"{active_ticker}_ic_memo.md", mime="text/markdown")
+        st.download_button("⬇ Sensitivity (.csv)", data=df_mat1.to_csv().encode("utf-8"),
+                           file_name=f"{active_ticker}_irr_sensitivity.csv", mime="text/csv", **_STRETCH)
+    with e4:
+        st.download_button("⬇ IC memo (.md)", data=memo_text.encode("utf-8"),
+                           file_name=f"{active_ticker}_ic_memo.md", mime="text/markdown", **_STRETCH)
+
+st.caption("LeverageLabs is an educational modelling tool. Market data via Yahoo Finance may be delayed; not investment advice.")
